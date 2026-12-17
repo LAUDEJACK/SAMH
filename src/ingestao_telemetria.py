@@ -1,150 +1,792 @@
+from __future__ import annotations
+
+import argparse
+import json
+import logging
 import os
+import signal
 import sqlite3
+import subprocess
+import sys
 import time
+from dataclasses import dataclass
 from datetime import datetime, timedelta
-import xml.etree.ElementTree as ET
+from typing import Any
+
 import requests
+import urllib3
+from requests.adapters import HTTPAdapter
+from urllib3.util import ssl_
+from urllib3.util.retry import Retry
 
-# 11 Estações Telemétricas do RS
-ESTACOES = [
-    {'codigo': '86510000', 'nome': 'Muçum', 'rio': 'Rio Taquari / Cabeceira'},
-    {'codigo': '86880000', 'nome': 'Estrela', 'rio': 'Rio Taquari / Médio'},
-    {'codigo': '87170000', 'nome': 'Montenegro', 'rio': 'Rio Caí'},
-    {'codigo': '87382000', 'nome': 'São Leopoldo', 'rio': 'Rio dos Sinos'},
-    {'codigo': '87010000', 'nome': 'Triunfo', 'rio': 'Rio Jacuí'},
-    {'codigo': '87450000', 'nome': 'Porto Alegre', 'rio': 'Guaíba'},
-    {'codigo': '85200000', 'nome': 'Santa Maria', 'rio': 'Rio Vacacaí-Mirim'},
-    {'codigo': '87200000', 'nome': 'Uruguaiana', 'rio': 'Rio Uruguai'},
-    {'codigo': '85450000', 'nome': 'Passo Fundo', 'rio': 'Rio Passo Fundo'},
-    {'codigo': '87500000', 'nome': 'Pelotas', 'rio': 'Canal São Gonçalo'},
-    {'codigo': '87100000', 'nome': 'Alegrete', 'rio': 'Rio Ibirapuitã'},
-]
-
-DB_PATH = os.path.join(os.path.dirname(__file__), "..", "data", "samh_data.db")
+# ---------------------------------------------------------------------------
+# Logging & Configuração
+# ---------------------------------------------------------------------------
+PASTA_RAIZ = os.path.dirname(os.path.abspath(__file__))
+PROJETO_RAIZ = os.path.abspath(os.path.join(PASTA_RAIZ, ".."))
 
 
-def inicializar_banco():
-    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
-    cursor = conn.cursor()
-    cursor.execute(
-        """
-        CREATE TABLE IF NOT EXISTS leituras_telemetricas (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            codigo_estacao TEXT NOT NULL,
-            nome_estacao TEXT,
-            rio TEXT,
-            cota_observada REAL,
-            data_hora TEXT NOT NULL,
-            data_registro DATETIME DEFAULT CURRENT_TIMESTAMP,
-            UNIQUE(codigo_estacao, data_hora)
+def carregar_env() -> None:
+    for caminho in (
+        os.path.join(PROJETO_RAIZ, ".env"),
+        os.path.join(PASTA_RAIZ, ".env"),
+    ):
+        if os.path.isfile(caminho):
+            with open(caminho, encoding="utf-8-sig") as f:
+                for linha in f:
+                    linha = linha.strip()
+                    if linha and not linha.startswith("#") and "=" in linha:
+                        chave, valor = linha.split("=", 1)
+                        os.environ.setdefault(chave.strip(), valor.strip().strip("\"'"))
+            return
+
+
+carregar_env()
+
+DB_PATH = os.getenv("SAMH_DB_PATH") or os.path.join(PROJETO_RAIZ, "data", "samh_data.db")
+ESTACOES_REF_PATH = os.path.join(PROJETO_RAIZ, "data", "estacoes_referencia.json")
+CATALOGO_BACIAS_PATH = os.path.join(PROJETO_RAIZ, "data", "samh_25_bacias_estacoes_rs.json")
+PASTA_DADOS = os.path.dirname(os.path.abspath(DB_PATH))
+PID_PATH = os.getenv("SAMH_INGESTAO_PID_PATH") or os.path.join(PASTA_DADOS, "ingestao_daemon.pid")
+DAEMON_LOG_PATH = os.getenv("SAMH_INGESTAO_LOG_PATH") or os.path.join(PASTA_DADOS, "ingestao_daemon.log")
+
+LOG_LEVEL_NAME = os.getenv("ANA_LOG_LEVEL", "INFO").upper()
+LOG_LEVEL = getattr(logging, LOG_LEVEL_NAME, logging.INFO)
+
+handlers: list[logging.Handler] = [logging.StreamHandler()]
+if os.getenv("ANA_LOG_FILE", "true").lower() not in ("0", "false", "no", "nao"):
+    os.makedirs(os.path.dirname(os.path.abspath(DAEMON_LOG_PATH)), exist_ok=True)
+    handlers.append(logging.FileHandler(DAEMON_LOG_PATH, encoding="utf-8"))
+
+logging.basicConfig(
+    level=LOG_LEVEL,
+    format="%(asctime)s [%(levelname)s] %(message)s",
+    handlers=handlers,
+    force=True,
+)
+log = logging.getLogger("samh.ingestao")
+
+BASE_URL = "https://www.ana.gov.br/hidrowebservice/EstacoesTelemetricas"
+AUTH_ENDPOINT = f"{BASE_URL}/OAUth/v1"
+SERIE_ENDPOINT = f"{BASE_URL}/HidroinfoanaSerieTelemetricaAdotada/v1"
+
+ANA_IDENTIFICADOR = os.getenv("ANA_IDENTIFICADOR", "").strip()
+ANA_SENHA = os.getenv("ANA_SENHA", "").strip()
+
+VERIFY_SSL = os.getenv("ANA_VERIFY_SSL", "true").lower() != "false"
+if not VERIFY_SSL:
+    urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+TIPO_FILTRO_DATA = os.getenv("ANA_TIPO_FILTRO", "DATA_ULTIMA_ATUALIZACAO")
+RANGE_BUSCA = os.getenv("ANA_RANGE", "HORA_24")
+INTERVALO_CICLO_S = int(os.getenv("ANA_INTERVALO_S", "600"))
+PAUSA_ENTRE_ESTACOES_S = float(os.getenv("ANA_PAUSA_S", "1.5"))
+DIAS_FALLBACK_HISTORICO = int(os.getenv("ANA_DIAS_FALLBACK", "3"))
+ANA_MAX_COTA_M = float(os.getenv("ANA_MAX_COTA_M", "45.0"))
+INCLUIR_CATALOGO_BACIAS = os.getenv("SAMH_INCLUIR_CATALOGO_BACIAS", "false").lower() == "true"
+RUN_ONCE_ENV = os.getenv("ANA_RUN_ONCE", "false").lower() in ("1", "true", "yes", "sim")
+DAEMON_ENV = os.getenv("ANA_DAEMON", "false").lower() in ("1", "true", "yes", "sim")
+VALIDADE_TOKEN_MIN = 50
+
+ESTACOES_FALLBACK: tuple[dict[str, Any], ...] = (
+    {"codigo": "86510000", "nome": "MUÇUM", "bacia_cod": "G040", "bacia_nome": "Taquari-Antas", "regiao_hidrografica": "Guaíba", "max_cota_m": 33.0, "oficial_19": True},
+    {"codigo": "86879300", "nome": "ESTRELA", "bacia_cod": "G040", "bacia_nome": "Taquari-Antas", "regiao_hidrografica": "Guaíba", "max_cota_m": 28.5, "oficial_19": True},
+    {"codigo": "87271100", "nome": "MONTENEGRO", "bacia_cod": "G030", "bacia_nome": "Caí", "regiao_hidrografica": "Guaíba", "max_cota_m": 15.0, "oficial_19": True},
+    {"codigo": "87382000", "nome": "SÃO LEOPOLDO", "bacia_cod": "G020", "bacia_nome": "Sinos", "regiao_hidrografica": "Guaíba", "max_cota_m": 15.0, "oficial_19": True},
+    {"codigo": "87406000", "nome": "ALBATROZ", "bacia_cod": "G010", "bacia_nome": "Gravataí", "regiao_hidrografica": "Guaíba", "max_cota_m": 15.0, "oficial_19": True},
+    {"codigo": "85290000", "nome": "UHE JACUÍ ARROIO LAJEADO PELADO", "bacia_cod": "G050", "bacia_nome": "Alto Jacuí", "regiao_hidrografica": "Guaíba", "max_cota_m": 15.0, "oficial_19": True},
+    {"codigo": "87010000", "nome": "TRIUNFO", "bacia_cod": "G070", "bacia_nome": "Baixo Jacuí", "regiao_hidrografica": "Guaíba", "max_cota_m": 15.0, "oficial_19": True},
+    {"codigo": "87450004", "nome": "CAIS MAUÁ C6", "bacia_cod": "G080", "bacia_nome": "Guaíba", "regiao_hidrografica": "Guaíba", "max_cota_m": 15.0, "oficial_19": True},
+    {"codigo": "76115400", "nome": "PCH SALTO DO GUASSUPI MONTANTE", "bacia_cod": "G060", "bacia_nome": "Vacacaí-Vacacaí Mirim", "regiao_hidrografica": "Guaíba", "max_cota_m": 15.0, "oficial_19": True},
+    {"codigo": "85820000", "nome": "SANTA CRUZ DO SUL", "bacia_cod": "G090", "bacia_nome": "Pardo", "regiao_hidrografica": "Guaíba", "max_cota_m": 15.0, "oficial_19": True},
+    {"codigo": "76750000", "nome": "ALEGRETE", "bacia_cod": "U050", "bacia_nome": "Ibicuí", "regiao_hidrografica": "Uruguai", "max_cota_m": 15.0, "oficial_19": True},
+    {"codigo": "77500000", "nome": "QUARAÍ", "bacia_cod": "U060", "bacia_nome": "Quaraí", "regiao_hidrografica": "Uruguai", "max_cota_m": 15.0, "oficial_19": True},
+    {"codigo": "77150000", "nome": "URUGUAIANA", "bacia_cod": "U070", "bacia_nome": "Rio Uruguai", "regiao_hidrografica": "Uruguai", "max_cota_m": 15.0, "oficial_19": True},
+    {"codigo": "76310000", "nome": "ROSÁRIO DO SUL", "bacia_cod": "U070", "bacia_nome": "Rio Santa Maria", "regiao_hidrografica": "Uruguai", "max_cota_m": 15.0, "oficial_19": True},
+    {"codigo": "75331000", "nome": "UHE PASSO SÃO JOÃO JAMES", "bacia_cod": "U090", "bacia_nome": "Rio Ijuí", "regiao_hidrografica": "Uruguai", "max_cota_m": 15.0, "oficial_19": True},
+    {"codigo": "88300040", "nome": "JAGUARÃO", "bacia_cod": "L040", "bacia_nome": "Lagoa Mirim", "regiao_hidrografica": "Bacias Litorâneas", "max_cota_m": 15.0, "oficial_19": True},
+    {"codigo": "87953000", "nome": "PELOTAS - COLÔNIA Z3", "bacia_cod": "L030", "bacia_nome": "Camaquã", "regiao_hidrografica": "Bacias Litorâneas", "max_cota_m": 15.0, "oficial_19": True},
+    {"codigo": "74690100", "nome": "CGH SANTA ROSA JUSANTE 3", "bacia_cod": "U080", "bacia_nome": "Rio Turvo", "regiao_hidrografica": "Uruguai", "max_cota_m": 15.0, "oficial_19": True},
+    {"codigo": "74500000", "nome": "ALTO URUGUAI", "bacia_cod": "U010", "bacia_nome": "Alto Uruguai", "regiao_hidrografica": "Uruguai", "max_cota_m": 15.0, "oficial_19": True},
+)
+
+
+def carregar_estacoes_referencia(
+    caminho_ref: str = ESTACOES_REF_PATH,
+    caminho_catalogo: str = CATALOGO_BACIAS_PATH,
+) -> list[dict[str, Any]]:
+    estacoes: list[dict[str, Any]] = []
+    vistos: set[str] = set()
+    bacias_ativas: set[str] = set()
+
+    if os.path.exists(caminho_ref):
+        with open(caminho_ref, "r", encoding="utf-8") as f:
+            payload = json.load(f)
+        pontos = payload.get("pontos", []) if isinstance(payload, dict) else payload
+        if isinstance(pontos, list):
+            for ponto in sorted(pontos, key=lambda x: x.get("ordem", 999)):
+                oficial = ponto.get("estacaoOficial") or {}
+                cod = str(oficial.get("codigo", "")).strip()
+                if not cod or cod in vistos:
+                    continue
+                vistos.add(cod)
+
+                bacia_cod = str(ponto.get("baciaCod", "")).strip()
+                if bacia_cod:
+                    bacias_ativas.add(bacia_cod)
+
+                limites = ponto.get("limites") or {}
+                max_cota_raw = limites.get("maxCotaReguaM")
+                try:
+                    max_cota = float(max_cota_raw) if max_cota_raw is not None else ANA_MAX_COTA_M
+                except (TypeError, ValueError):
+                    max_cota = ANA_MAX_COTA_M
+
+                nome = str(oficial.get("nome") or f"Estação {cod}").strip()
+                estacoes.append({
+                    "codigo": cod,
+                    "nome": nome,
+                    "bacia_cod": bacia_cod,
+                    "bacia_nome": str(ponto.get("baciaNome", "")).strip(),
+                    "regiao_hidrografica": str(ponto.get("regiaoHidrografica", "")).strip(),
+                    "max_cota_m": max_cota,
+                    "oficial_19": True,
+                })
+
+        log.info(
+            "Carregadas %d estações oficiais dos 19 pontos a partir de %s",
+            len(estacoes),
+            caminho_ref,
         )
-    """
-    )
-    conn.commit()
-    conn.close()
+    else:
+        log.warning("Arquivo %s não encontrado; usando lista fallback.", caminho_ref)
+        for item in ESTACOES_FALLBACK:
+            cod = str(item["codigo"]).strip()
+            if cod not in vistos:
+                vistos.add(cod)
+                estacoes.append(dict(item))
+                if item.get("bacia_cod"):
+                    bacias_ativas.add(str(item["bacia_cod"]))
+
+    if INCLUIR_CATALOGO_BACIAS and os.path.exists(caminho_catalogo):
+        with open(caminho_catalogo, "r", encoding="utf-8") as f:
+            bacias = json.load(f)
+        if isinstance(bacias, list):
+            for bacia in bacias:
+                bacia_cod = str(bacia.get("bacia_cod", "")).strip()
+                if bacias_ativas and bacia_cod not in bacias_ativas:
+                    continue
+                for cod_raw in bacia.get("codigos_estacao", []):
+                    cod = str(cod_raw).strip()
+                    if not cod or cod in vistos:
+                        continue
+                    vistos.add(cod)
+                    estacoes.append({
+                        "codigo": cod,
+                        "nome": f"Estação {cod}",
+                        "bacia_cod": bacia_cod,
+                        "bacia_nome": str(bacia.get("bacia_nome", "")).strip(),
+                        "regiao_hidrografica": str(bacia.get("regiao_hidrografica", "")).strip(),
+                        "max_cota_m": ANA_MAX_COTA_M,
+                        "oficial_19": False,
+                    })
+
+    estacoes.sort(key=lambda item: (0 if item.get("oficial_19") else 1, item["codigo"]))
+    return estacoes
 
 
-def buscar_dados_ana(codigo_estacao):
-    hoje = datetime.now()
-    inicio = hoje - timedelta(days=3)
+class TokenExpiradoError(Exception):
+    """Indica token rejeitado pela API (HTTP 401)."""
 
-    dt_fim = hoje.strftime("%d/%m/%Y")
-    dt_inicio = inicio.strftime("%d/%m/%Y")
 
-    url = f"https://telemetriaws1.ana.gov.br/ServiceANA.asmx/DadosHidrometricos?codEstacao={codigo_estacao}&dataInicio={dt_inicio}&dataFim={dt_fim}"
+@dataclass(frozen=True)
+class LeituraTelemetrica:
+    codigo_estacao: str
+    nome_estacao: str
+    cota_observada: float
+    data_hora: str
+    chuva_adotada: float | None = None
+    vazao_adotada: float | None = None
 
-    headers = {"User-Agent": "Mozilla/5.0"}
+
+@dataclass
+class EstadoAuth:
+    token: str | None = None
+    expira_em: datetime | None = None
+    falhas_consecutivas: int = 0
+    proxima_tentativa: datetime = datetime.min
+
+
+# ---------------------------------------------------------------------------
+# HTTP / TLS
+# ---------------------------------------------------------------------------
+class AnaSslAdapter(HTTPAdapter):
+    """Configura contexto TLS compatível com o gateway da ANA."""
+
+    def init_poolmanager(self, *args: Any, **kwargs: Any) -> None:
+        context = ssl_.create_urllib3_context()
+        context.set_ciphers("DEFAULT@SECLEVEL=1")
+        if not VERIFY_SSL:
+            context.check_hostname = False
+        kwargs["ssl_context"] = context
+        return super().init_poolmanager(*args, **kwargs)
+
+
+def criar_sessao(com_retry: bool) -> requests.Session:
+    session = requests.Session()
+    retry = None
+    if com_retry:
+        retry = Retry(
+            total=3,
+            backoff_factor=3,
+            status_forcelist=(429, 500, 502, 503, 504),
+            allowed_methods=("GET",),
+            respect_retry_after_header=True,
+            raise_on_status=False,
+        )
+    session.mount("https://", AnaSslAdapter(max_retries=retry or 0))
+    session.verify = VERIFY_SSL
+    session.headers.update({
+        "User-Agent": "samh-ingestao/2.8",
+        "Accept": "*/*",
+    })
+    return session
+
+
+sessao_auth = criar_sessao(com_retry=True)
+sessao_dados = criar_sessao(com_retry=True)
+estado_auth = EstadoAuth()
+
+
+# ---------------------------------------------------------------------------
+# Autenticação com cache e backoff
+# ---------------------------------------------------------------------------
+def invalidar_token() -> None:
+    estado_auth.token = None
+    estado_auth.expira_em = None
+
+
+def obter_token() -> str | None:
+    if not ANA_IDENTIFICADOR or not ANA_SENHA:
+        log.error("Defina ANA_IDENTIFICADOR e ANA_SENHA no ambiente ou no arquivo .env.")
+        return None
+
+    agora = datetime.now()
+    if estado_auth.token and estado_auth.expira_em and agora < estado_auth.expira_em:
+        return estado_auth.token
+
+    if agora < estado_auth.proxima_tentativa:
+        restante = int((estado_auth.proxima_tentativa - agora).total_seconds())
+        log.warning("Autenticação em backoff. Próxima tentativa em ~%ss.", restante)
+        return None
 
     try:
-        response = requests.get(url, headers=headers, timeout=10)
-        if response.status_code == 200:
-            root = ET.fromstring(response.content)
-            leituras = []
-
-            for item in root.findall(".//DadosHidrometereologicos"):
-                nivel_elem = item.find("Nivel")
-                data_elem = item.find("DataHora")
-
-                if (
-                    nivel_elem is not None
-                    and nivel_elem.text
-                    and data_elem is not None
-                ):
-                    try:
-                        valor = float(nivel_elem.text)
-                        if valor > 50:  # Ajuste cm para metros
-                            valor = valor / 100.0
-
-                        leituras.append(
-                            {
-                                "cota": round(valor, 2),
-                                "data_hora": data_elem.text.strip(),
-                            }
-                        )
-                    except ValueError:
-                        continue
-            return leituras
-    except Exception as e:
-        print(
-            f"[ERRO] Falha ao consultar estação {codigo_estacao} na API da ANA: {e}"
+        resp = sessao_auth.get(
+            AUTH_ENDPOINT,
+            headers={
+                "Identificador": ANA_IDENTIFICADOR,
+                "Senha": ANA_SENHA,
+            },
+            timeout=35,
         )
+        if resp.status_code == 200:
+            payload = resp.json()
+            items = payload.get("items") if isinstance(payload, dict) else {}
+            token = (items or {}).get("tokenautenticacao")
+            if token:
+                estado_auth.token = str(token).strip()
+                estado_auth.expira_em = agora + timedelta(minutes=VALIDADE_TOKEN_MIN)
+                estado_auth.falhas_consecutivas = 0
+                log.info("Token obtido (válido até ~%s).", estado_auth.expira_em.strftime("%H:%M"))
+                return estado_auth.token
+            log.error("HTTP 200 sem 'tokenautenticacao': %s", str(payload)[:200])
+        else:
+            log.error("Falha na auth: HTTP %s - %s", resp.status_code, resp.text[:200])
+    except Exception as exc:
+        log.error("Exceção na auth: %s", exc)
 
-    return []
+    estado_auth.falhas_consecutivas += 1
+    minutos_espera = min(2 ** estado_auth.falhas_consecutivas, 30)
+    estado_auth.proxima_tentativa = datetime.now() + timedelta(minutes=minutos_espera)
+    log.warning("Backoff de autenticação ativado por %d min.", minutos_espera)
+    return None
 
 
-def salvar_leituras(estacao, leituras):
+# ---------------------------------------------------------------------------
+# Persistência SQLite
+# ---------------------------------------------------------------------------
+def _conectar_sqlite(db_path: str) -> sqlite3.Connection:
+    conn = sqlite3.connect(db_path, timeout=30.0)
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA synchronous=NORMAL")
+    conn.execute("PRAGMA busy_timeout=5000")
+    return conn
+
+
+def inicializar_banco(db_path: str = DB_PATH) -> None:
+    os.makedirs(os.path.dirname(db_path), exist_ok=True)
+    with _conectar_sqlite(db_path) as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS leituras_telemetricas (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                codigo_estacao TEXT NOT NULL,
+                nome_estacao TEXT NOT NULL,
+                cota_observada REAL NOT NULL,
+                data_hora TEXT NOT NULL,
+                chuva_adotada REAL,
+                vazao_adotada REAL,
+                UNIQUE(codigo_estacao, data_hora)
+            )
+            """
+        )
+        colunas_existentes = {
+            row[1] for row in conn.execute("PRAGMA table_info(leituras_telemetricas)").fetchall()
+        }
+        if "chuva_adotada" not in colunas_existentes:
+            conn.execute("ALTER TABLE leituras_telemetricas ADD COLUMN chuva_adotada REAL")
+        if "vazao_adotada" not in colunas_existentes:
+            conn.execute("ALTER TABLE leituras_telemetricas ADD COLUMN vazao_adotada REAL")
+        conn.commit()
+
+
+def salvar_leituras(leituras: list[LeituraTelemetrica], db_path: str = DB_PATH) -> int:
     if not leituras:
+        return 0
+    with _conectar_sqlite(db_path) as conn:
+        antes = conn.total_changes
+        conn.executemany(
+            """
+            INSERT OR IGNORE INTO leituras_telemetricas
+                (codigo_estacao, nome_estacao, cota_observada, data_hora, chuva_adotada, vazao_adotada)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            [
+                (
+                    item.codigo_estacao,
+                    item.nome_estacao,
+                    item.cota_observada,
+                    item.data_hora,
+                    item.chuva_adotada,
+                    item.vazao_adotada,
+                )
+                for item in leituras
+            ],
+        )
+        conn.commit()
+        return conn.total_changes - antes
+
+
+# ---------------------------------------------------------------------------
+# Coleta e Parsing
+# ---------------------------------------------------------------------------
+def _parse_opcional_float(valor: Any, status: Any) -> float | None:
+    if str(status) == "2" or valor in (None, ""):
+        return None
+    try:
+        return round(float(valor), 3)
+    except (TypeError, ValueError):
+        return None
+
+
+def _consultar_serie(
+    token: str,
+    codigo: str,
+    data_busca: str,
+    range_busca: str,
+) -> list[dict[str, Any]]:
+    params = {
+        "Código da Estação": int(codigo),
+        "Tipo Filtro Data": TIPO_FILTRO_DATA,
+        "Data de Busca (yyyy-MM-dd)": data_busca,
+        "Range Intervalo de busca": range_busca,
+    }
+    resp = sessao_dados.get(
+        SERIE_ENDPOINT,
+        headers={"Authorization": f"Bearer {token}"},
+        params=params,
+        timeout=60,
+    )
+    if resp.status_code == 401:
+        raise TokenExpiradoError("Token expirado ou inválido na consulta de série.")
+    if resp.status_code != 200:
+        log.warning(
+            "Estação %s (%s | %s): HTTP %s - %s",
+            codigo,
+            data_busca,
+            range_busca,
+            resp.status_code,
+            resp.text[:200],
+        )
+        return []
+
+    try:
+        payload = resp.json()
+    except ValueError:
+        log.warning(
+            "Estação %s (%s | %s): resposta não-JSON: %s",
+            codigo,
+            data_busca,
+            range_busca,
+            resp.text[:160],
+        )
+        return []
+
+    itens = payload.get("items") if isinstance(payload, dict) else payload
+    return [i for i in itens if isinstance(i, dict)] if isinstance(itens, list) else []
+
+
+def _ranges_fallback(range_principal: str) -> list[str]:
+    candidatos = [range_principal, "HORA_24", "HORA_6"]
+    ordenados: list[str] = []
+    for r in candidatos:
+        if r and r not in ordenados:
+            ordenados.append(r)
+    return ordenados
+
+
+def buscar_itens_estacao(
+    token: str,
+    codigo: str,
+    incluir_historico_retroativo: bool = False,
+) -> tuple[list[dict[str, Any]], str]:
+    hoje = datetime.now().date()
+    datas_prioritarias = [
+        hoje.strftime("%Y-%m-%d"),
+        (hoje - timedelta(days=1)).strftime("%Y-%m-%d"),
+    ]
+
+    for data_str in datas_prioritarias:
+        for r_atual in _ranges_fallback(RANGE_BUSCA):
+            itens = _consultar_serie(token, codigo, data_str, r_atual)
+            if itens:
+                return itens, f"{data_str}/{r_atual}"
+
+    if incluir_historico_retroativo and DIAS_FALLBACK_HISTORICO >= 2:
+        for offset in range(2, DIAS_FALLBACK_HISTORICO + 1):
+            data_hist = (hoje - timedelta(days=offset)).strftime("%Y-%m-%d")
+            itens_hist = _consultar_serie(token, codigo, data_hist, "HORA_24")
+            if itens_hist:
+                return itens_hist, f"{data_hist}/HORA_24(retro)"
+
+    return [], f"{datas_prioritarias[0]}/{RANGE_BUSCA}"
+
+
+def parsear_leituras(
+    itens: list[dict[str, Any]],
+    codigo_estacao: str,
+    nome_estacao: str,
+    max_cota_estacao: float | None = None,
+) -> list[LeituraTelemetrica]:
+    leituras: list[LeituraTelemetrica] = []
+    max_cota_env = os.getenv("ANA_MAX_COTA_M", "").strip()
+    if max_cota_env:
+        max_cota = float(max_cota_env)
+    elif max_cota_estacao is not None:
+        max_cota = float(max_cota_estacao)
+    else:
+        max_cota = ANA_MAX_COTA_M
+
+    for item in itens:
+        cota_raw = item.get("Cota_Adotada")
+        data_hora = item.get("Data_Hora_Medicao")
+        status_cota = str(item.get("Cota_Adotada_Status", "0"))
+
+        if cota_raw in (None, "") or not data_hora or status_cota == "2":
+            continue
+
+        try:
+            cota_metros = round(float(cota_raw) / 100.0, 3)
+        except (TypeError, ValueError):
+            continue
+
+        if cota_metros < -2.0 or (max_cota > 0 and cota_metros > max_cota):
+            log.debug(
+                "Estação %s (%s): cota fora do limite de régua (%.3f m, teto=%.1f m, raw=%r) em %s — ignorada.",
+                nome_estacao,
+                codigo_estacao,
+                cota_metros,
+                max_cota,
+                cota_raw,
+                data_hora,
+            )
+            continue
+
+        chuva = _parse_opcional_float(item.get("Chuva_Adotada"), item.get("Chuva_Adotada_Status"))
+        vazao = _parse_opcional_float(item.get("Vazao_Adotada"), item.get("Vazao_Adotada_Status"))
+
+        leituras.append(
+            LeituraTelemetrica(
+                codigo_estacao=codigo_estacao,
+                nome_estacao=nome_estacao,
+                cota_observada=cota_metros,
+                data_hora=str(data_hora).strip(),
+                chuva_adotada=chuva,
+                vazao_adotada=vazao,
+            )
+        )
+    return leituras
+
+
+# ---------------------------------------------------------------------------
+# Controle de Daemon em Background
+# ---------------------------------------------------------------------------
+def _pid_esta_ativo(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        try:
+            proc = subprocess.run(
+                ["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            return f'"{pid}"' in proc.stdout
+        except Exception:
+            return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def _ler_pid_ativo() -> int | None:
+    if not os.path.isfile(PID_PATH):
+        return None
+    try:
+        with open(PID_PATH, encoding="utf-8") as f:
+            pid = int(f.read().strip())
+        if _pid_esta_ativo(pid):
+            return pid
+    except (ValueError, OSError):
+        pass
+    try:
+        os.remove(PID_PATH)
+    except OSError:
+        pass
+    return None
+
+
+def _registrar_pid_atual() -> None:
+    os.makedirs(os.path.dirname(os.path.abspath(PID_PATH)), exist_ok=True)
+    with open(PID_PATH, "w", encoding="utf-8") as f:
+        f.write(str(os.getpid()))
+
+
+def _limpar_pid_atual() -> None:
+    try:
+        if os.path.isfile(PID_PATH):
+            with open(PID_PATH, encoding="utf-8") as f:
+                if f.read().strip() == str(os.getpid()):
+                    os.remove(PID_PATH)
+    except OSError:
+        pass
+
+
+def iniciar_daemon_background() -> None:
+    pid_existente = _ler_pid_ativo()
+    if pid_existente:
+        log.info(
+            "Daemon de ingestão já está rodando em background (PID %d). Log: %s",
+            pid_existente,
+            DAEMON_LOG_PATH,
+        )
         return
 
-    conn = sqlite3.connect(DB_PATH)
-    cursor = conn.cursor()
-    novos_registros = 0
+    os.makedirs(os.path.dirname(os.path.abspath(DAEMON_LOG_PATH)), exist_ok=True)
+    env = os.environ.copy()
+    env["ANA_RUN_ONCE"] = "false"
+    env["ANA_DAEMON"] = "false"
+    env["ANA_LOG_FILE"] = "true"
 
-    for l in leituras:
+    comando = [sys.executable, os.path.abspath(__file__)]
+    kwargs: dict[str, Any] = {
+        "cwd": PROJETO_RAIZ,
+        "env": env,
+        "stdin": subprocess.DEVNULL,
+        "stdout": subprocess.DEVNULL,
+        "stderr": subprocess.DEVNULL,
+    }
+
+    if os.name == "nt":
+        kwargs["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+    else:
+        kwargs["start_new_session"] = True
+
+    subprocess.Popen(comando, **kwargs)
+    log.info("Daemon de ingestão iniciado em background. Log: %s", DAEMON_LOG_PATH)
+
+
+def mostrar_status_daemon() -> None:
+    pid = _ler_pid_ativo()
+    if pid:
+        print(f"ATIVO | PID={pid} | LOG={DAEMON_LOG_PATH} | DB={DB_PATH}")
+    else:
+        print(f"PARADO | LOG={DAEMON_LOG_PATH} | DB={DB_PATH}")
+
+
+def parar_daemon() -> None:
+    pid = _ler_pid_ativo()
+    if not pid:
+        print("Nenhum daemon de ingestão ativo.")
+        return
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], check=False, capture_output=True)
+        else:
+            os.kill(pid, signal.SIGTERM)
+        print(f"Daemon (PID {pid}) encerrado.")
+    finally:
         try:
-            cursor.execute(
-                """
-                INSERT OR IGNORE INTO leituras_telemetricas 
-                (codigo_estacao, nome_estacao, rio, cota_observada, data_hora)
-                VALUES (?, ?, ?, ?, ?)
-            """,
-                (
-                    estacao["codigo"],
-                    estacao["nome"],
-                    estacao["rio"],
-                    l["cota"],
-                    l["data_hora"],
-                ),
-            )
-            if cursor.rowcount > 0:
-                novos_registros += 1
-        except Exception as err:
+            if os.path.isfile(PID_PATH):
+                os.remove(PID_PATH)
+        except OSError:
             pass
 
-    conn.commit()
-    conn.close()
-    if novos_registros > 0:
-        print(
-            f"[{datetime.now().strftime('%H:%M:%S')}] {estacao['nome']}: {novos_registros} novos dados inseridos."
-        )
 
-
-def executar_pipeline_ingestao():
-    print(
-        f"\n--- Iniciando ciclo de ingestão SAMH [{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] ---"
+# ---------------------------------------------------------------------------
+# Orquestração do Ciclo
+# ---------------------------------------------------------------------------
+def executar_ciclo() -> bool:
+    log.info(
+        "Iniciando ciclo de ingestão (range padrão: %s | max_cota_fallback: %.1fm)",
+        RANGE_BUSCA,
+        ANA_MAX_COTA_M,
     )
+    token = obter_token()
+    if not token:
+        return False
+
+    estacoes_config = carregar_estacoes_referencia()
+    estacoes_com_dados = 0
+    estacoes_sem_cota = 0
+
+    for estacao in estacoes_config:
+        codigo = estacao["codigo"]
+        nome = estacao["nome"]
+        max_cota_estacao = estacao.get("max_cota_m")
+        try:
+            itens, contexto = buscar_itens_estacao(token, codigo, incluir_historico_retroativo=False)
+            leituras = parsear_leituras(itens, codigo, nome, max_cota_estacao=max_cota_estacao)
+
+            if not leituras:
+                itens_retro, ctx_retro = buscar_itens_estacao(
+                    token, codigo, incluir_historico_retroativo=True
+                )
+                leituras_retro = parsear_leituras(
+                    itens_retro, codigo, nome, max_cota_estacao=max_cota_estacao
+                )
+                if leituras_retro:
+                    itens = itens_retro
+                    contexto = ctx_retro
+                    leituras = leituras_retro
+        except TokenExpiradoError:
+            log.warning("Token rejeitado (401). Será renovado no próximo ciclo.")
+            invalidar_token()
+            break
+        except Exception as exc:
+            log.error("Erro ao consultar %s (%s): %s", nome, codigo, exc)
+            time.sleep(PAUSA_ENTRE_ESTACOES_S)
+            continue
+
+        if leituras:
+            novas = salvar_leituras(leituras)
+            ultima = max(leituras, key=lambda x: x.data_hora)
+            estacoes_com_dados += 1
+            log.info(
+                "%s (%s) [%s]: %d/%d válidas, %d novas | última %.2f m em %s",
+                nome,
+                codigo,
+                contexto,
+                len(leituras),
+                len(itens),
+                novas,
+                ultima.cota_observada,
+                ultima.data_hora,
+            )
+        else:
+            estacoes_sem_cota += 1
+            log.warning(
+                "%s (%s) [%s]: %d itens brutos, 0 leituras válidas.",
+                nome,
+                codigo,
+                contexto,
+                len(itens),
+            )
+
+        time.sleep(PAUSA_ENTRE_ESTACOES_S)
+
+    log.info(
+        "Ciclo concluído: %d/%d estações com dados (%d sem cota válida).",
+        estacoes_com_dados,
+        len(estacoes_config),
+        estacoes_sem_cota,
+    )
+    return estacoes_com_dados > 0
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Ingestão telemétrica oficial da ANA para o SAMH.")
+    parser.add_argument(
+        "--once",
+        action="store_true",
+        help="Executa apenas um ciclo de ingestão e encerra (ideal para cron / GitHub Actions).",
+    )
+    parser.add_argument(
+        "--daemon",
+        action="store_true",
+        help="Inicia a ingestão contínua desacoplada em background (grava PID e log em data/).",
+    )
+    parser.add_argument(
+        "--status",
+        action="store_true",
+        help="Exibe se o daemon de ingestão em background está ativo.",
+    )
+    parser.add_argument(
+        "--stop",
+        action="store_true",
+        help="Encerra o daemon de ingestão em background.",
+    )
+    return parser.parse_args()
+
+
+def main() -> None:
+    args = parse_args()
     inicializar_banco()
 
-    for est in ESTACOES:
-        leituras = buscar_dados_ana(est["codigo"])
-        salvar_leituras(est, leituras)
+    if args.status:
+        mostrar_status_daemon()
+        return
 
-    print("--- Ciclo concluído. A aguardar 10 minutos para a próxima busca. ---")
+    if args.stop:
+        parar_daemon()
+        return
+
+    if args.daemon or DAEMON_ENV:
+        iniciar_daemon_background()
+        return
+
+    run_once = args.once or RUN_ONCE_ENV
+    if run_once:
+        executar_ciclo()
+        return
+
+    _registrar_pid_atual()
+    try:
+        while True:
+            try:
+                executar_ciclo()
+            except Exception as exc:
+                log.exception("Falha inesperada no ciclo: %s", exc)
+            log.info("Aguardando %ds para o próximo ciclo...\n", INTERVALO_CICLO_S)
+            time.sleep(INTERVALO_CICLO_S)
+    finally:
+        _limpar_pid_atual()
 
 
 if __name__ == "__main__":
-    inicializar_banco()
-    while True:
-        executar_pipeline_ingestao()
-        time.sleep(600)  # 600 segundos = 10 minutos
+    main()

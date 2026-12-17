@@ -1,96 +1,609 @@
 import { NextResponse } from 'next/server';
+import Database from 'better-sqlite3';
+import fs from 'fs';
+import path from 'path';
 
-interface StationConfig {
+export const dynamic = 'force-dynamic';
+
+interface EstacaoOficialJson {
   codigo: string;
-  nome: string;
-  rio: string;
-  cotaAlerta: number;
-  cotaInundacao: number;
-  cotaFallback: number; // Valor de contingência caso a ANA esteja fora do ar
-  lat: number;
-  lon: number;
+  nome?: string;
+  municipio?: string;
+  tipo?: string;
+  escala?: string;
 }
 
-// Configuração oficial calibrada de acordo com as réguas hidráulicas do RS (CPRM/SGB / Defesa Civil)
-const STATIONS_CONFIG: StationConfig[] = [
-  { codigo: '86510000', nome: 'Muçum', rio: 'Rio Taquari / Cabeceira', cotaAlerta: 18.00, cotaInundacao: 22.00, cotaFallback: 4.20, lat: -29.0833, lon: -51.8667 },
-  { codigo: '86880000', nome: 'Estrela', rio: 'Rio Taquari / Vale', cotaAlerta: 17.00, cotaInundacao: 19.00, cotaFallback: 3.10, lat: -29.5000, lon: -51.9667 },
-  { codigo: '87170000', nome: 'Montenegro', rio: 'Rio Caí', cotaAlerta: 5.00, cotaInundacao: 6.00, cotaFallback: 2.10, lat: -29.6833, lon: -51.4667 },
-  { codigo: '87382000', nome: 'São Leopoldo', rio: 'Rio dos Sinos', cotaAlerta: 4.50, cotaInundacao: 5.10, cotaFallback: 2.40, lat: -29.7600, lon: -51.1467 },
-  { codigo: '87010000', nome: 'Triunfo', rio: 'Rio Jacuí', cotaAlerta: 4.50, cotaInundacao: 5.50, cotaFallback: 2.20, lat: -29.9333, lon: -51.7167 },
-  { codigo: '87450000', nome: 'Porto Alegre', rio: 'Guaíba', cotaAlerta: 3.00, cotaInundacao: 3.60, cotaFallback: 1.65, lat: -30.0346, lon: -51.2177 },
-  { codigo: '85200000', nome: 'Santa Maria', rio: 'Rio Vacacaí-Mirim', cotaAlerta: 5.50, cotaInundacao: 6.50, cotaFallback: 2.80, lat: -29.6842, lon: -53.8069 },
-  { codigo: '87200000', nome: 'Uruguaiana', rio: 'Rio Uruguay', cotaAlerta: 8.50, cotaInundacao: 10.00, cotaFallback: 4.10, lat: -29.7547, lon: -57.0883 },
-  { codigo: '85450000', nome: 'Passo Fundo', rio: 'Rio Passo Fundo', cotaAlerta: 4.00, cotaInundacao: 5.00, cotaFallback: 1.80, lat: -28.2612, lon: -52.4083 },
-  { codigo: '87500000', nome: 'Pelotas', rio: 'Canal de São Gonçalo', cotaAlerta: 2.50, cotaInundacao: 3.00, cotaFallback: 1.20, lat: -31.7654, lon: -52.3376 },
-  { codigo: '87100000', nome: 'Alegrete', rio: 'Rio Ibirapuitã', cotaAlerta: 8.50, cotaInundacao: 9.70, cotaFallback: 3.50, lat: -29.7839, lon: -55.7919 },
+interface LimitesPontoJson {
+  cotaAlertaM: number;
+  cotaInundacaoM: number;
+  maxCotaReguaM?: number;
+  idadeMaximaLeituraHoras?: number;
+}
+
+interface PontoReferenciaJson {
+  idPonto: string;
+  ordem: number;
+  baciaCod: string;
+  baciaNome: string;
+  cidadeReferencia: string;
+  rio: string;
+  regiaoHidrografica: string;
+  lat: number;
+  lon: number;
+  estacaoOficial: EstacaoOficialJson;
+  estacoesPrioritarias?: string[];
+  baciasCatalogoAlternativas?: string[];
+  limites: LimitesPontoJson;
+  observacao?: string | null;
+}
+
+interface EstacoesReferenciaArquivoJson {
+  versao?: string;
+  uf?: string;
+  fonteUnicaVerdade?: boolean;
+  atualizadoEm?: string;
+  pontos: PontoReferenciaJson[];
+}
+
+interface BaciaCatalogoJson {
+  bacia_cod?: string;
+  bacia_nome?: string;
+  regiao_hidrografica?: string;
+  codigos_estacao?: Array<string | number>;
+}
+
+interface LeituraRow {
+  codigo_estacao: string;
+  cota_observada: number | null;
+  data_hora: string;
+  chuva_adotada: number | null;
+  vazao_adotada: number | null;
+}
+
+export interface EstacaoPontoDetalhe {
+  codigo: string;
+  cotaObs: number | null;
+  cotaAnterior: number | null;
+  dataHora: string | null;
+  chuvaAdotada: number | null;
+  vazaoAdotada: number | null;
+}
+
+export interface PontoReferenciaResposta {
+  idPonto: string;
+  ordem: number;
+  codigo: string;
+  nome: string;
+  cidadeReferencia: string;
+  rio: string;
+  subBaciaDnaee: string;
+  codSubBacia: number;
+  baciaCod: string;
+  baciaNome: string;
+  lat: number;
+  lon: number;
+  cotaAlerta: number;
+  cotaInundacao: number;
+  cotaObs: number | null;
+  cotaAnterior: number | null;
+  cotaPrev: number | null;
+  dataHora: string | null;
+  chuvaAdotada: number | null;
+  vazaoAdotada: number | null;
+  precipitacaoAcumuladaMm: number | null;
+  estacaoDestaqueCodigo: string | null;
+  estacoesComDados: number;
+  totalEstacoes: number;
+  estacoes: EstacaoPontoDetalhe[];
+}
+
+const MAX_COTA_REGUA_PADRAO_M = 45.0;
+const IDADE_MAX_HORAS_PADRAO = 6.0;
+
+const FALLBACK_PONTOS_19: PontoReferenciaJson[] = [
+  {
+    idPonto: 'P01_TAQUARI_MUCUM',
+    ordem: 1,
+    baciaCod: 'G040',
+    baciaNome: 'Taquari-Antas',
+    cidadeReferencia: 'Muçum',
+    rio: 'Rio Taquari',
+    regiaoHidrografica: 'Guaíba',
+    lat: -29.1667,
+    lon: -51.8694,
+    estacaoOficial: { codigo: '86510000', nome: 'MUÇUM', municipio: 'MUÇUM', tipo: 'Fluviometrica', escala: 'REGUA_M' },
+    limites: { cotaAlertaM: 18.0, cotaInundacaoM: 22.0, maxCotaReguaM: 33.0, idadeMaximaLeituraHoras: 6.0 },
+  },
+  {
+    idPonto: 'P02_TAQUARI_ESTRELA',
+    ordem: 2,
+    baciaCod: 'G040',
+    baciaNome: 'Taquari-Antas',
+    cidadeReferencia: 'Estrela',
+    rio: 'Rio Taquari',
+    regiaoHidrografica: 'Guaíba',
+    lat: -29.5017,
+    lon: -51.9617,
+    estacaoOficial: { codigo: '86879300', nome: 'ESTRELA', municipio: 'LAJEADO', tipo: 'Fluviometrica', escala: 'REGUA_M' },
+    limites: { cotaAlertaM: 17.0, cotaInundacaoM: 19.0, maxCotaReguaM: 28.5, idadeMaximaLeituraHoras: 6.0 },
+  },
+  {
+    idPonto: 'P03_CAI_MONTENEGRO',
+    ordem: 3,
+    baciaCod: 'G030',
+    baciaNome: 'Caí',
+    cidadeReferencia: 'Montenegro',
+    rio: 'Rio Caí',
+    regiaoHidrografica: 'Guaíba',
+    lat: -29.6889,
+    lon: -51.4614,
+    estacaoOficial: { codigo: '87271100', nome: 'MONTENEGRO', municipio: 'MONTENEGRO', tipo: 'Fluviometrica', escala: 'REGUA_M' },
+    limites: { cotaAlertaM: 5.0, cotaInundacaoM: 6.0, maxCotaReguaM: 15.0, idadeMaximaLeituraHoras: 6.0 },
+  },
+  {
+    idPonto: 'P04_SINOS_SAO_LEOPOLDO',
+    ordem: 4,
+    baciaCod: 'G020',
+    baciaNome: 'Sinos',
+    cidadeReferencia: 'São Leopoldo',
+    rio: 'Rio dos Sinos',
+    regiaoHidrografica: 'Guaíba',
+    lat: -29.7603,
+    lon: -51.1472,
+    estacaoOficial: { codigo: '87382000', nome: 'SÃO LEOPOLDO', municipio: 'SÃO LEOPOLDO', tipo: 'Fluviometrica', escala: 'REGUA_M' },
+    limites: { cotaAlertaM: 4.5, cotaInundacaoM: 5.1, maxCotaReguaM: 15.0, idadeMaximaLeituraHoras: 6.0 },
+  },
+  {
+    idPonto: 'P05_GRAVATAI_CANOAS',
+    ordem: 5,
+    baciaCod: 'G010',
+    baciaNome: 'Gravataí',
+    cidadeReferencia: 'Canoas',
+    rio: 'Rio Gravataí',
+    regiaoHidrografica: 'Guaíba',
+    lat: -29.9178,
+    lon: -51.1836,
+    estacaoOficial: { codigo: '87406000', nome: 'ALBATROZ', municipio: 'CANOAS', tipo: 'Fluviometrica', escala: 'REGUA_M' },
+    limites: { cotaAlertaM: 4.0, cotaInundacaoM: 4.8, maxCotaReguaM: 15.0, idadeMaximaLeituraHoras: 6.0 },
+  },
+  {
+    idPonto: 'P06_ALTO_JACUI_SALTO',
+    ordem: 6,
+    baciaCod: 'G050',
+    baciaNome: 'Alto Jacuí',
+    cidadeReferencia: 'Salto do Jacuí',
+    rio: 'Rio Jacuí',
+    regiaoHidrografica: 'Guaíba',
+    lat: -29.0864,
+    lon: -53.2147,
+    estacaoOficial: { codigo: '85290000', nome: 'UHE JACUÍ ARROIO LAJEADO PELADO', municipio: 'SALTO DO JACUÍ', tipo: 'Fluviometrica', escala: 'REGUA_M' },
+    limites: { cotaAlertaM: 5.0, cotaInundacaoM: 6.5, maxCotaReguaM: 15.0, idadeMaximaLeituraHoras: 6.0 },
+  },
+  {
+    idPonto: 'P07_BAIXO_JACUI_TRIUNFO',
+    ordem: 7,
+    baciaCod: 'G070',
+    baciaNome: 'Baixo Jacuí',
+    cidadeReferencia: 'Triunfo',
+    rio: 'Rio Jacuí',
+    regiaoHidrografica: 'Guaíba',
+    lat: -29.9417,
+    lon: -51.7222,
+    estacaoOficial: { codigo: '87010000', nome: 'TRIUNFO', municipio: 'TRIUNFO', tipo: 'Fluviometrica', escala: 'REGUA_M' },
+    limites: { cotaAlertaM: 4.5, cotaInundacaoM: 5.5, maxCotaReguaM: 15.0, idadeMaximaLeituraHoras: 6.0 },
+  },
+  {
+    idPonto: 'P08_GUAIBA_PORTO_ALEGRE',
+    ordem: 8,
+    baciaCod: 'G080',
+    baciaNome: 'Guaíba',
+    cidadeReferencia: 'Porto Alegre',
+    rio: 'Lago Guaíba',
+    regiaoHidrografica: 'Guaíba',
+    lat: -30.0346,
+    lon: -51.2177,
+    estacaoOficial: { codigo: '87450004', nome: 'CAIS MAUÁ C6', municipio: 'PORTO ALEGRE', tipo: 'Fluviometrica', escala: 'REGUA_M' },
+    limites: { cotaAlertaM: 3.0, cotaInundacaoM: 3.6, maxCotaReguaM: 15.0, idadeMaximaLeituraHoras: 6.0 },
+  },
+  {
+    idPonto: 'P09_VACACAI_SANTA_MARIA',
+    ordem: 9,
+    baciaCod: 'G060',
+    baciaNome: 'Vacacaí-Vacacaí Mirim',
+    cidadeReferencia: 'Santa Maria',
+    rio: 'Rio Vacacaí / Vacacaí Mirim',
+    regiaoHidrografica: 'Guaíba',
+    lat: -29.6842,
+    lon: -53.8069,
+    estacaoOficial: { codigo: '76115400', nome: 'PCH SALTO DO GUASSUPI MONTANTE', municipio: 'QUEVEDOS', tipo: 'Fluviometrica', escala: 'REGUA_M' },
+    limites: { cotaAlertaM: 5.5, cotaInundacaoM: 6.5, maxCotaReguaM: 15.0, idadeMaximaLeituraHoras: 6.0 },
+  },
+  {
+    idPonto: 'P10_PARDO_SANTA_CRUZ',
+    ordem: 10,
+    baciaCod: 'G090',
+    baciaNome: 'Pardo',
+    cidadeReferencia: 'Santa Cruz do Sul',
+    rio: 'Rio Pardo',
+    regiaoHidrografica: 'Guaíba',
+    lat: -29.7175,
+    lon: -52.4258,
+    estacaoOficial: { codigo: '85820000', nome: 'SANTA CRUZ DO SUL', municipio: 'SANTA CRUZ DO SUL', tipo: 'Fluviometrica', escala: 'REGUA_M' },
+    limites: { cotaAlertaM: 6.0, cotaInundacaoM: 7.5, maxCotaReguaM: 15.0, idadeMaximaLeituraHoras: 6.0 },
+  },
+  {
+    idPonto: 'P11_IBICUI_ALEGRETE',
+    ordem: 11,
+    baciaCod: 'U050',
+    baciaNome: 'Ibicuí',
+    cidadeReferencia: 'Alegrete',
+    rio: 'Rio Ibicuí / Ibirapuitã',
+    regiaoHidrografica: 'Uruguai',
+    lat: -29.7839,
+    lon: -55.7919,
+    estacaoOficial: { codigo: '76750000', nome: 'ALEGRETE', municipio: 'ALEGRETE', tipo: 'Fluviometrica', escala: 'REGUA_M' },
+    limites: { cotaAlertaM: 8.5, cotaInundacaoM: 9.7, maxCotaReguaM: 15.0, idadeMaximaLeituraHoras: 6.0 },
+  },
+  {
+    idPonto: 'P12_QUARAI_QUARAI',
+    ordem: 12,
+    baciaCod: 'U060',
+    baciaNome: 'Quaraí',
+    cidadeReferencia: 'Quaraí',
+    rio: 'Rio Quaraí',
+    regiaoHidrografica: 'Uruguai',
+    lat: -30.3875,
+    lon: -56.4514,
+    estacaoOficial: { codigo: '77500000', nome: 'QUARAÍ', municipio: 'QUARAÍ', tipo: 'Fluviometrica', escala: 'REGUA_M' },
+    limites: { cotaAlertaM: 6.5, cotaInundacaoM: 8.0, maxCotaReguaM: 15.0, idadeMaximaLeituraHoras: 6.0 },
+  },
+  {
+    idPonto: 'P13_URUGUAI_URUGUAIANA',
+    ordem: 13,
+    baciaCod: 'U070',
+    baciaNome: 'Rio Uruguai',
+    cidadeReferencia: 'Uruguaiana',
+    rio: 'Rio Uruguai',
+    regiaoHidrografica: 'Uruguai',
+    baciasCatalogoAlternativas: ['U060', 'U050'],
+    lat: -29.7547,
+    lon: -57.0883,
+    estacaoOficial: { codigo: '77150000', nome: 'URUGUAIANA', municipio: 'URUGUAIANA', tipo: 'Fluviometrica', escala: 'REGUA_M' },
+    limites: { cotaAlertaM: 8.5, cotaInundacaoM: 10.0, maxCotaReguaM: 15.0, idadeMaximaLeituraHoras: 6.0 },
+  },
+  {
+    idPonto: 'P14_SANTA_MARIA_ROSARIO',
+    ordem: 14,
+    baciaCod: 'U070',
+    baciaNome: 'Rio Santa Maria',
+    cidadeReferencia: 'Rosário do Sul',
+    rio: 'Rio Santa Maria',
+    regiaoHidrografica: 'Uruguai',
+    lat: -30.2564,
+    lon: -54.9147,
+    estacaoOficial: { codigo: '76310000', nome: 'ROSÁRIO DO SUL', municipio: 'ROSÁRIO DO SUL', tipo: 'Fluviometrica', escala: 'REGUA_M' },
+    limites: { cotaAlertaM: 6.0, cotaInundacaoM: 7.5, maxCotaReguaM: 15.0, idadeMaximaLeituraHoras: 6.0 },
+  },
+  {
+    idPonto: 'P15_IJUI_SAO_LUIZ_GONZAGA',
+    ordem: 15,
+    baciaCod: 'U090',
+    baciaNome: 'Rio Ijuí',
+    cidadeReferencia: 'São Luiz Gonzaga',
+    rio: 'Rio Ijuí',
+    regiaoHidrografica: 'Uruguai',
+    lat: -28.4083,
+    lon: -54.9608,
+    estacaoOficial: { codigo: '75331000', nome: 'UHE PASSO SÃO JOÃO JAMES', municipio: 'ROLADOR', tipo: 'Fluviometrica', escala: 'REGUA_M' },
+    limites: { cotaAlertaM: 6.0, cotaInundacaoM: 7.5, maxCotaReguaM: 15.0, idadeMaximaLeituraHoras: 6.0 },
+  },
+  {
+    idPonto: 'P16_LAGOA_MIRIM_JAGUARAO',
+    ordem: 16,
+    baciaCod: 'L040',
+    baciaNome: 'Lagoa Mirim',
+    cidadeReferencia: 'Jaguarão',
+    rio: 'Rio Jaguarão / Lagoa Mirim',
+    regiaoHidrografica: 'Bacias Litorâneas',
+    lat: -32.5653,
+    lon: -53.3758,
+    estacaoOficial: { codigo: '88300040', nome: 'JAGUARÃO', municipio: 'JAGUARÃO', tipo: 'Fluviometrica', escala: 'REGUA_M' },
+    limites: { cotaAlertaM: 3.5, cotaInundacaoM: 4.5, maxCotaReguaM: 15.0, idadeMaximaLeituraHoras: 6.0 },
+  },
+  {
+    idPonto: 'P17_CAMAQUA_PELOTAS',
+    ordem: 17,
+    baciaCod: 'L030',
+    baciaNome: 'Camaquã',
+    cidadeReferencia: 'Pelotas',
+    rio: 'Rio Camaquã / Canal São Gonçalo',
+    regiaoHidrografica: 'Bacias Litorâneas',
+    baciasCatalogoAlternativas: ['L040'],
+    lat: -31.7654,
+    lon: -52.3376,
+    estacaoOficial: { codigo: '87953000', nome: 'PELOTAS - COLÔNIA Z3', municipio: 'PELOTAS', tipo: 'Fluviometrica', escala: 'REGUA_M' },
+    limites: { cotaAlertaM: 3.5, cotaInundacaoM: 4.5, maxCotaReguaM: 15.0, idadeMaximaLeituraHoras: 6.0 },
+  },
+  {
+    idPonto: 'P18_RIO_TURVO_SANTA_ROSA',
+    ordem: 18,
+    baciaCod: 'U080',
+    baciaNome: 'Rio Turvo',
+    cidadeReferencia: 'Santa Rosa',
+    rio: 'Rio Turvo',
+    regiaoHidrografica: 'Uruguai',
+    lat: -27.8708,
+    lon: -54.4814,
+    estacaoOficial: { codigo: '74690100', nome: 'CGH SANTA ROSA JUSANTE 3', municipio: 'TRÊS DE MAIO', tipo: 'Fluviometrica', escala: 'REGUA_M' },
+    limites: { cotaAlertaM: 5.5, cotaInundacaoM: 7.0, maxCotaReguaM: 15.0, idadeMaximaLeituraHoras: 6.0 },
+  },
+  {
+    idPonto: 'P19_ALTO_URUGUAI_ERECHIM',
+    ordem: 19,
+    baciaCod: 'U010',
+    baciaNome: 'Alto Uruguai',
+    cidadeReferencia: 'Erechim',
+    rio: 'Rio Uruguai / Alto Uruguai',
+    regiaoHidrografica: 'Uruguai',
+    lat: -27.6342,
+    lon: -52.2739,
+    estacaoOficial: { codigo: '74500000', nome: 'ALTO URUGUAI', municipio: 'TIRADENTES DO SUL', tipo: 'Fluviometrica', escala: 'REGUA_M' },
+    limites: { cotaAlertaM: 6.0, cotaInundacaoM: 7.5, maxCotaReguaM: 15.0, idadeMaximaLeituraHoras: 6.0 },
+  },
 ];
 
-async function fetchCotaRealEstacao(codigo: string): Promise<number | null> {
+function resolverArquivoProjeto(relativo: string): string | null {
+  const candidatos = [
+    path.resolve(process.cwd(), relativo),
+    path.resolve(process.cwd(), '..', relativo),
+    path.resolve(process.cwd(), '..', '..', relativo),
+    path.resolve(process.cwd(), '..', '..', '..', relativo),
+  ];
+  for (const candidato of candidatos) {
+    if (fs.existsSync(candidato)) return candidato;
+  }
+  return null;
+}
+
+function carregarPontosReferencia(): PontoReferenciaJson[] {
+  const refPath = resolverArquivoProjeto(path.join('data', 'estacoes_referencia.json'));
+  if (!refPath) return FALLBACK_PONTOS_19;
+
   try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 4500);
+    const raw = fs.readFileSync(refPath, 'utf-8');
+    const parsed = JSON.parse(raw) as EstacoesReferenciaArquivoJson | PontoReferenciaJson[];
+    const lista = Array.isArray(parsed) ? parsed : parsed?.pontos;
+    if (Array.isArray(lista) && lista.length > 0) {
+      return [...lista].sort((a, b) => a.ordem - b.ordem);
+    }
+  } catch (err) {
+    console.warn('[SAMH 19 Pontos] Falha ao ler data/estacoes_referencia.json, usando fallback:', err);
+  }
+  return FALLBACK_PONTOS_19;
+}
 
-    // Consulta os dados hidrométricos telemétricos da ANA
-    const url = `https://telemetriaws1.ana.gov.br/ServiceANA.asmx/DadosHidrometrometricos?codEstacao=${codigo}&dataInicio=&dataFim=`;
+function resolverCaminhoBanco(): string | null {
+  if (process.env.SAMH_DB_PATH && fs.existsSync(process.env.SAMH_DB_PATH)) {
+    return process.env.SAMH_DB_PATH;
+  }
+  return resolverArquivoProjeto(path.join('data', 'samh_data.db'));
+}
 
-    const res = await fetch(url, {
-      cache: 'no-store', // Busca sempre a leitura mais recente
-      signal: controller.signal
-    });
+function carregarCodigosPorBacia(): Map<string, string[]> {
+  const mapa = new Map<string, string[]>();
+  const catalogoPath = resolverArquivoProjeto(path.join('data', 'samh_25_bacias_estacoes_rs.json'));
+  if (!catalogoPath) return mapa;
 
-    clearTimeout(timeoutId);
+  try {
+    const raw = fs.readFileSync(catalogoPath, 'utf-8');
+    const lista: BaciaCatalogoJson[] = JSON.parse(raw);
+    if (!Array.isArray(lista)) return mapa;
 
-    if (!res.ok) return null;
+    for (const item of lista) {
+      const codBacia = String(item.bacia_cod ?? '').trim();
+      if (!codBacia) continue;
+      const codigos = Array.isArray(item.codigos_estacao)
+        ? item.codigos_estacao.map((c) => String(c).trim()).filter(Boolean)
+        : [];
+      mapa.set(codBacia, codigos);
+    }
+  } catch (err) {
+    console.warn('[SAMH 19 Pontos] Falha ao ler catálogo de bacias:', err);
+  }
+  return mapa;
+}
 
-    const xmlText = await res.text();
+function parseDataHoraMs(dataHora: string | null): number | null {
+  if (!dataHora) return null;
+  const limpo = dataHora.trim().replace(/\.\d+$/, '');
+  const isoLocal = limpo.replace(' ', 'T');
+  const ms = Date.parse(isoLocal);
+  return Number.isFinite(ms) ? ms : null;
+}
 
-    // Captura as leituras do campo <Nivel> no XML da ANA
-    const matches = Array.from(xmlText.matchAll(/<Nivel>([\d.,]+)<\/Nivel>/g));
+function leituraDentroIdadeMaxima(dataHora: string | null, maxHoras: number): boolean {
+  const ts = parseDataHoraMs(dataHora);
+  if (ts === null) return false;
+  const idadeHoras = (Date.now() - ts) / (1000 * 60 * 60);
+  return idadeHoras <= maxHoras;
+}
 
-    if (matches.length > 0) {
-      for (const match of matches) {
-        if (match[1]) {
-          const valor = parseFloat(match[1].replace(',', '.'));
-          if (!isNaN(valor) && valor > 0) {
-            return valor;
-          }
-        }
-      }
+function cotaNaFaixaRegua(cota: number | null, tetoRegua: number): boolean {
+  return cota !== null && Number.isFinite(cota) && cota >= -2.0 && cota <= tetoRegua;
+}
+
+function buscarUltimasLeituras(dbPath: string): Map<string, EstacaoPontoDetalhe> {
+  const resultado = new Map<string, EstacaoPontoDetalhe>();
+  let db: Database.Database | null = null;
+
+  try {
+    db = new Database(dbPath, { readonly: true, fileMustExist: true });
+    const rows = db
+      .prepare(
+        `
+        SELECT codigo_estacao, cota_observada, data_hora, chuva_adotada, vazao_adotada
+        FROM leituras_telemetricas
+        WHERE cota_observada IS NOT NULL
+        ORDER BY codigo_estacao ASC, data_hora DESC
+        `
+      )
+      .all() as LeituraRow[];
+
+    const porCodigo = new Map<string, LeituraRow[]>();
+    for (const row of rows) {
+      const cod = String(row.codigo_estacao).trim();
+      const arr = porCodigo.get(cod) ?? [];
+      arr.push(row);
+      porCodigo.set(cod, arr);
     }
 
-    return null;
-  } catch (error) {
-    console.warn(`[SAMH API] Telemetria offline para estação ${codigo}`);
-    return null;
+    for (const [cod, arr] of porCodigo.entries()) {
+      const atual = arr[0];
+      const anterior = arr[1] ?? null;
+      resultado.set(cod, {
+        codigo: cod,
+        cotaObs:
+          atual && Number.isFinite(Number(atual.cota_observada))
+            ? Number(Number(atual.cota_observada).toFixed(2))
+            : null,
+        cotaAnterior:
+          anterior && Number.isFinite(Number(anterior.cota_observada))
+            ? Number(Number(anterior.cota_observada).toFixed(2))
+            : null,
+        dataHora: atual?.data_hora ?? null,
+        chuvaAdotada: atual?.chuva_adotada ?? null,
+        vazaoAdotada: atual?.vazao_adotada ?? null,
+      });
+    }
+  } finally {
+    db?.close();
   }
+
+  return resultado;
+}
+
+function selecionarEstacaoDestaqueValida(
+  ponto: PontoReferenciaJson,
+  estacoesVinculadas: EstacaoPontoDetalhe[]
+): {
+  destaque: EstacaoPontoDetalhe | null;
+  comCotaValida: EstacaoPontoDetalhe[];
+} {
+  const tetoRegua = ponto.limites?.maxCotaReguaM ?? MAX_COTA_REGUA_PADRAO_M;
+  const maxHoras = ponto.limites?.idadeMaximaLeituraHoras ?? IDADE_MAX_HORAS_PADRAO;
+  const codOficial = String(ponto.estacaoOficial?.codigo ?? '').trim();
+
+  const comCotaValida = estacoesVinculadas.filter(
+    (e) => cotaNaFaixaRegua(e.cotaObs, tetoRegua) && leituraDentroIdadeMaxima(e.dataHora, maxHoras)
+  );
+
+  const oficialValida = codOficial
+    ? comCotaValida.find((e) => e.codigo === codOficial)
+    : undefined;
+
+  if (!oficialValida) {
+    return { destaque: null, comCotaValida };
+  }
+
+  const anteriorValida = cotaNaFaixaRegua(oficialValida.cotaAnterior, tetoRegua)
+    ? oficialValida.cotaAnterior
+    : null;
+
+  return {
+    destaque: {
+      ...oficialValida,
+      cotaAnterior: anteriorValida,
+    },
+    comCotaValida,
+  };
 }
 
 export async function GET() {
-  const estacoesProcessadas = await Promise.all(
-    STATIONS_CONFIG.map(async (config) => {
-      const cotaReal = await fetchCotaRealEstacao(config.codigo);
+  try {
+    const pontosConfig = carregarPontosReferencia();
+    const dbPath = resolverCaminhoBanco();
+    const leiturasPorEstacao = dbPath
+      ? buscarUltimasLeituras(dbPath)
+      : new Map<string, EstacaoPontoDetalhe>();
+    const codigosPorBacia = carregarCodigosPorBacia();
 
-      // Usa cota real da ANA ou a cota normal de contingência se a ANA não responder
-      const cotaObs = cotaReal !== null ? cotaReal : config.cotaFallback;
+    const resposta: PontoReferenciaResposta[] = pontosConfig.map((ponto) => {
+      const codOficial = String(ponto.estacaoOficial?.codigo ?? '').trim();
+      const codigosCandidatos = new Set<string>();
+      if (codOficial) codigosCandidatos.add(codOficial);
 
-      // Tendência simulada suave (+1% de variância) para compor a linha de cota prevista
-      const fatorTendencia = cotaObs >= config.cotaAlerta ? 1.02 : 1.005;
-      const cotaPrev = Number((cotaObs * fatorTendencia).toFixed(2));
+      for (const cod of ponto.estacoesPrioritarias ?? []) {
+        if (String(cod).trim()) codigosCandidatos.add(String(cod).trim());
+      }
+      for (const cod of codigosPorBacia.get(ponto.baciaCod) ?? []) {
+        codigosCandidatos.add(cod);
+      }
+      for (const altBacia of ponto.baciasCatalogoAlternativas ?? []) {
+        for (const cod of codigosPorBacia.get(altBacia) ?? []) {
+          codigosCandidatos.add(cod);
+        }
+      }
+
+      const estacoesVinculadas: EstacaoPontoDetalhe[] = Array.from(codigosCandidatos).map((cod) => {
+        return (
+          leiturasPorEstacao.get(cod) ?? {
+            codigo: cod,
+            cotaObs: null,
+            cotaAnterior: null,
+            dataHora: null,
+            chuvaAdotada: null,
+            vazaoAdotada: null,
+          }
+        );
+      });
+
+      const { destaque, comCotaValida } = selecionarEstacaoDestaqueValida(
+        ponto,
+        estacoesVinculadas
+      );
+
+      const chuvas = estacoesVinculadas
+        .map((e) => e.chuvaAdotada)
+        .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
 
       return {
-        codigo: config.codigo,
-        nome: config.nome,
-        rio: config.rio,
-        cotaObs: Number(cotaObs.toFixed(2)),
-        cotaPrev: cotaPrev,
-        cotaAlerta: config.cotaAlerta,
-        cotaInundacao: config.cotaInundacao,
-        lat: config.lat,
-        lon: config.lon,
+        idPonto: ponto.idPonto,
+        ordem: ponto.ordem,
+        codigo: ponto.idPonto,
+        nome: `${ponto.baciaNome} — ${ponto.cidadeReferencia}`,
+        cidadeReferencia: ponto.cidadeReferencia,
+        rio: ponto.rio,
+        subBaciaDnaee: ponto.regiaoHidrografica,
+        codSubBacia: ponto.ordem,
+        baciaCod: ponto.baciaCod,
+        baciaNome: ponto.baciaNome,
+        lat: ponto.lat,
+        lon: ponto.lon,
+        cotaAlerta: ponto.limites.cotaAlertaM,
+        cotaInundacao: ponto.limites.cotaInundacaoM,
+        cotaObs: destaque?.cotaObs ?? null,
+        cotaAnterior: destaque?.cotaAnterior ?? null,
+        cotaPrev: null,
+        dataHora: destaque?.dataHora ?? null,
+        chuvaAdotada: destaque?.chuvaAdotada ?? null,
+        vazaoAdotada: destaque?.vazaoAdotada ?? null,
+        precipitacaoAcumuladaMm: chuvas.length > 0 ? Number(Math.max(...chuvas).toFixed(1)) : null,
+        estacaoDestaqueCodigo: destaque?.codigo ?? (codOficial || null),
+        estacoesComDados: comCotaValida.length,
+        totalEstacoes: estacoesVinculadas.length,
+        estacoes: estacoesVinculadas,
       };
-    })
-  );
+    });
 
-  return NextResponse.json(estacoesProcessadas);
+    return NextResponse.json(resposta, {
+      headers: { 'Cache-Control': 'no-store, max-age=0' },
+    });
+  } catch (err: unknown) {
+    const mensagem = err instanceof Error ? err.message : 'Erro desconhecido';
+    console.error('[SAMH 19 PONTOS ROUTE ERRO]:', mensagem);
+    return NextResponse.json(
+      { error: 'Falha ao montar os 19 pontos de referência do SAMH' },
+      { status: 500 }
+    );
+  }
 }

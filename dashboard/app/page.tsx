@@ -1,7 +1,11 @@
+/* PÁGINA PRINCIPAL */
+
 'use client';
 
+import { ESTACOES } from './baciasConfig';
 import { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
 import {
   LineChart,
   Line,
@@ -128,14 +132,14 @@ function gerarHistorico2026(): HistoryData[] {
 
   for (let i = 17; i >= 0; i--) {
     const d = new Date(hoje);
-    d.setDate(d.getDate() - (i * 2));
+    d.setDate(d.getDate() - i);
     const dia = String(d.getDate()).padStart(2, '0');
     const mes = String(d.getMonth() + 1).padStart(2, '0');
 
     resultado.push({
       data: `${dia}/${mes}`,
-      cota_observada: cotasObs[17 - i],
-      cota_prevista: cotasPrev[17 - i],
+      cota_observada: cotasObs[i % cotasObs.length],
+      cota_prevista: cotasPrev[i % cotasPrev.length],
     });
   }
   return resultado;
@@ -143,20 +147,51 @@ function gerarHistorico2026(): HistoryData[] {
 
 export default function Dashboard() {
   const [estacoes, setEstacoes] = useState<EstacaoData[]>(ESTACOES_11_BACIAS);
-  const [history, setHistory] = useState<HistoryData[]>(gerarHistorico2026());
+  const [history] = useState<HistoryData[]>(gerarHistorico2026());
   const [hourlyData, setHourlyData] = useState<HourlyData[]>([]);
   const [weather, setWeather] = useState<WeatherData | null>(null);
   const [loading, setLoading] = useState(true);
   const [estacaoIndex, setEstacaoIndex] = useState(0);
 
-  // FUNÇÃO DE BUSCA DO CLIMA COM CACHE DE 10 MINUTOS NO LOCALSTORAGE
+  // Estados de Acessibilidade
+  const [altoContraste, setAltoContraste] = useState(false);
+  const [fonteAmpliada, setFonteAmpliada] = useState(false);
+  const [falando, setFalando] = useState(false);
+
+  // FUNÇÃO DE SÍNTESE DE VOZ (OUVIR PÁGINA)
+  const falarConteudo = () => {
+    if (!('speechSynthesis' in window)) {
+      alert('Seu navegador não suporta recursos de áudio e acessibilidade por voz.');
+      return;
+    }
+
+    if (falando) {
+      window.speechSynthesis.cancel();
+      setFalando(false);
+      return;
+    }
+
+    const estacaoAtual = estacoes[estacaoIndex];
+    const statusAtual = calcularStatus(estacaoAtual);
+    const textoResumo = `Sistema Automatizado de Monitoramento Hidrológico SAMH. Estação atual em rotação: ${estacaoAtual.nome}, no rio ${estacaoAtual.rio}. Status atual: ${statusAtual.texto}. Cota observada em tempo real: ${estacaoAtual.cotaObs !== null ? estacaoAtual.cotaObs + ' metros' : 'sem dados'}. Cota prevista para as próximas 24 horas: ${estacaoAtual.cotaPrev !== null ? estacaoAtual.cotaPrev + ' metros' : 'sem dados'}. Temperatura atual em ${weather?.cidade || 'Porto Alegre'}: ${weather?.tempCurrent || 20} graus Celsius, condição ${weather?.condition || 'estável'}.`;
+
+    const utterance = new SpeechSynthesisUtterance(textoResumo);
+    utterance.lang = 'pt-BR';
+    utterance.rate = 1.0;
+
+    utterance.onend = () => setFalando(false);
+    utterance.onerror = () => setFalando(false);
+
+    setFalando(true);
+    window.speechSynthesis.speak(utterance);
+  };
+
   async function fetchWeatherForStation(codigo: string) {
     const coords = CIDADE_COORDS[codigo] || CIDADE_COORDS['87450000'];
     const cacheKey = `samh_weather_${codigo}`;
     const agora = Date.now();
     const TEN_MINUTES_MS = 10 * 60 * 1000;
 
-    // 1. Verificar se existem dados em cache válidos (menos de 10 min)
     const cachedData = localStorage.getItem(cacheKey);
     if (cachedData) {
       try {
@@ -166,11 +201,10 @@ export default function Dashboard() {
           return;
         }
       } catch (e) {
-        console.warn('Cache de clima inválido, buscando atualização...');
+        console.warn('Cache de clima inválido...');
       }
     }
 
-    // 2. Se o cache expirou ou não existe, consulta a API do Open-Meteo
     try {
       const res = await fetch(
         `https://api.open-meteo.com/v1/forecast?latitude=${coords.lat}&longitude=${coords.lon}&current=temperature_2m,relative_humidity_2m,precipitation,wind_speed_10m&timezone=America%2FSao_Paulo`
@@ -187,18 +221,12 @@ export default function Dashboard() {
           cidade: coords.nome
         };
 
-        // Guardar no localStorage com timestamp
-        localStorage.setItem(
-          cacheKey,
-          JSON.stringify({ timestamp: agora, data: newWeatherData })
-        );
+        localStorage.setItem(cacheKey, JSON.stringify({ timestamp: agora, data: newWeatherData }));
         setWeather(newWeatherData);
       } else {
-        throw new Error(`Open-Meteo respondeu com status ${res.status}`);
+        throw new Error(`Open-Meteo erro ${res.status}`);
       }
     } catch (e) {
-      console.warn(`[SAMH Clima] Falha na API para ${coords.nome}. Mantendo fallback/cache antigo:`, e);
-      // Fallback em caso de erro 503/rede: usar o último cache disponível ou valores padrão
       if (cachedData) {
         setWeather(JSON.parse(cachedData).data);
       } else {
@@ -214,41 +242,36 @@ export default function Dashboard() {
     }
   }
 
-  // BUSCA DADOS REAIS DA API DO NEXT.JS (STATIONS/ROUTE.TS)
-// BUSCA DADOS REAIS DA API DO NEXT.JS (STATIONS/ROUTE.TS)
-useEffect(() => {
-  async function carregarDadosDashboard() {
-    try {
-      const res = await fetch('/api/v1/stations', { cache: 'no-store' });
-      if (res.ok) {
-        const estacoesAPI = await res.json();
-
-        if (Array.isArray(estacoesAPI) && estacoesAPI.length > 0) {
-          const estacoesFormatadas = estacoesAPI.map((e: any) => {
-            const cotaObsRaw = e.cotaObs ?? e.cota_obs ?? e.cota_observada;
-            const cotaPrevRaw = e.cotaPrev ?? e.cota_prev ?? e.cota_prevista;
-
-            return {
-              ...e,
-              cotaObs: typeof cotaObsRaw === 'number' ? cotaObsRaw : (parseFloat(cotaObsRaw) || null),
-              cotaPrev: typeof cotaPrevRaw === 'number' ? cotaPrevRaw : (parseFloat(cotaPrevRaw) || null),
-            };
-          });
-
-          setEstacoes(estacoesFormatadas);
+  useEffect(() => {
+    async function carregarDadosDashboard() {
+      try {
+        const res = await fetch('/api/v1/stations', { cache: 'no-store' });
+        if (res.ok) {
+          const estacoesAPI = await res.json();
+          if (Array.isArray(estacoesAPI) && estacoesAPI.length > 0) {
+            const estacoesFormatadas = estacoesAPI.map((e: any) => {
+              const cotaObsRaw = e.cotaObs ?? e.cota_obs ?? e.cota_observada;
+              const cotaPrevRaw = e.cotaPrev ?? e.cota_prev ?? e.cota_prevista;
+              return {
+                ...e,
+                cotaObs: typeof cotaObsRaw === 'number' ? cotaObsRaw : (parseFloat(cotaObsRaw) || null),
+                cotaPrev: typeof cotaPrevRaw === 'number' ? cotaPrevRaw : (parseFloat(cotaPrevRaw) || null),
+              };
+            });
+            setEstacoes(estacoesFormatadas);
+          }
         }
+      } catch (err) {
+        console.warn("Mantendo estado local:", err);
+      } finally {
+        setLoading(false);
       }
-    } catch (err) {
-      console.warn("Erro ao carregar /api/v1/stations, mantendo estado local:", err);
-    } finally {
-      setLoading(false);
     }
-  }
 
-  carregarDadosDashboard();
-  const interval = setInterval(carregarDadosDashboard, 30000);
-  return () => clearInterval(interval);
-}, []);
+    carregarDadosDashboard();
+    const interval = setInterval(carregarDadosDashboard, 30000);
+    return () => clearInterval(interval);
+  }, []);
 
   useEffect(() => {
     if (estacoes.length === 0) return;
@@ -283,34 +306,119 @@ useEffect(() => {
     : 0;
 
   const cardStyle = {
-    backgroundColor: '#072017',
-    borderColor: '#0e3829'
+    backgroundColor: altoContraste ? '#000000' : '#072017',
+    borderColor: altoContraste ? '#ffffff' : '#0e3829'
   };
 
   return (
-    <main style={{ backgroundColor: '#03120c' }} className="min-h-screen text-emerald-50 p-6 flex flex-col justify-between font-sans">
+    <main
+      style={{ backgroundColor: altoContraste ? '#000000' : '#03120c' }}
+      className={`min-h-screen ${altoContraste ? 'text-yellow-300' : 'text-emerald-50'} ${fonteAmpliada ? 'text-lg' : 'text-base'} p-6 flex flex-col justify-between font-sans transition-colors`}
+    >
+      <style jsx global>{`
+        @keyframes pulseGlowRed {
+          0% { box-shadow: 0 0 15px rgba(220, 38, 38, 0.4), inset 0 0 10px rgba(255, 255, 255, 0.05); }
+          50% { box-shadow: 0 0 35px rgba(239, 68, 68, 0.85), inset 0 0 15px rgba(255, 255, 255, 0.15); }
+          100% { box-shadow: 0 0 15px rgba(220, 38, 38, 0.4), inset 0 0 10px rgba(255, 255, 255, 0.05); }
+        }
+        .pulse-card-red {
+          animation: pulseGlowRed 2s infinite ease-in-out;
+        }
+      `}</style>
+
       <div>
+        {/* HEADER COM TÍTULO À ESQUERDA E BOTÕES COM A COR VERDE SÓLIDA EXATA */}
         <header className="flex justify-between items-center mb-6 pb-4 border-b border-[#0e3829]">
           <div>
             <h1 className="text-3xl font-extrabold tracking-tight text-white">SAMH</h1>
             <p className="text-xs text-emerald-300/60">Sistema Automatizado de Monitoramento Hidrológico</p>
           </div>
-          <div style={cardStyle} className="border px-3 py-1 rounded text-xs text-emerald-300">
-            Última atualização: {new Date().toLocaleDateString('pt-BR')}
+
+          <div className="flex items-center gap-4">
+            <div style={cardStyle} className="border px-3 py-1.5 rounded text-xs text-emerald-300 hidden md:block">
+              Atualização: {new Date().toLocaleDateString('pt-BR')}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3" role="region" aria-label="Painel de Acessibilidade">
+              <button
+                onClick={() => setAltoContraste(!altoContraste)}
+                style={{ backgroundColor: '#072017', borderColor: '#0e3829' }}
+                className="border px-4 py-2.5 rounded-lg text-xs md:text-sm font-bold text-white hover:border-emerald-400/50 hover:bg-emerald-900/40 transition-all uppercase tracking-wider flex items-center gap-2 shadow-md cursor-pointer"
+                aria-label="Alternar modo de alto contraste"
+                title="Alto Contraste"
+              >
+                👁️ CONTRASTE
+              </button>
+
+              <button
+                onClick={() => setFonteAmpliada(!fonteAmpliada)}
+                style={{ backgroundColor: '#072017', borderColor: '#0e3829' }}
+                className="border px-4 py-2.5 rounded-lg text-xs md:text-sm font-bold text-white hover:border-emerald-400/50 hover:bg-emerald-900/40 transition-all uppercase tracking-wider flex items-center gap-2 shadow-md cursor-pointer"
+                aria-label="Alternar tamanho da fonte"
+                title="Aumentar Fonte"
+              >
+                🔠 FONTE
+              </button>
+
+              <button
+                onClick={falarConteudo}
+                style={{ backgroundColor: '#072017', borderColor: '#0e3829' }}
+                className={`border px-4 py-2.5 rounded-lg text-xs md:text-sm font-bold text-white hover:border-emerald-400/50 hover:bg-emerald-900/40 transition-all uppercase tracking-wider flex items-center gap-2 shadow-md cursor-pointer ${
+                  falando ? 'bg-red-600 border-red-400 animate-pulse' : ''
+                }`}
+                aria-label="Ouvir resumo da página em voz alta"
+                title="Ouvir Página"
+              >
+                🔊 {falando ? 'PARAR ÁUDIO' : 'OUVIR PÁGINA'}
+              </button>
+            </div>
           </div>
         </header>
-
-        <div style={cardStyle} className="mb-6 p-4 rounded-lg border flex items-center gap-3">
-          <span className="text-emerald-400 text-xl">✓</span>
-          <div>
-            <h2 className="font-semibold text-white uppercase tracking-wide">MONITORAMENTO ATIVO</h2>
-            <p className="text-xs text-emerald-300/60">Rede hidrometeorológica telemétrica em tempo real.</p>
-          </div>
-        </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
           {/* COLUNA ESQUERDA */}
           <div className="flex flex-col gap-6">
+            <Link
+              href="/orientacoes"
+              className="pulse-card-red"
+              style={{
+                backgroundColor: altoContraste ? '#000000' : '#072017',
+                borderColor: '#ef4444',
+                borderWidth: '2px',
+                borderRadius: '0.5rem',
+                display: 'block'
+              }}
+              aria-label="Informações e Orientações de Segurança"
+            >
+              <div className="p-4 rounded-lg flex items-center justify-between transition-all group cursor-pointer">
+                <div className="flex items-center gap-3">
+                  <span className="text-emerald-400 text-xl group-hover:scale-110 transition-transform">✓</span>
+                  <div>
+                    <h2 className="font-semibold text-white uppercase tracking-wide group-hover:text-emerald-400 transition-colors">
+                      INFORMAÇÕES & ORIENTAÇÕES
+                    </h2>
+                    <p className="text-xs text-emerald-300/60">
+                      Entenda os níveis de alerta e procedimentos de segurança
+                    </p>
+                  </div>
+                </div>
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="text-emerald-400 group-hover:translate-x-1 transition-transform flex-shrink-0"
+                >
+                  <polyline points="9 18 15 12 9 6" />
+                </svg>
+              </div>
+            </Link>
+
             <div className="flex flex-col gap-3">
               <div style={cardStyle} className="border p-4 rounded-lg flex items-center justify-between">
                 <div>
@@ -368,12 +476,65 @@ useEffect(() => {
 
           {/* COLUNA DIREITA */}
           <div className="flex flex-col gap-6">
+            <div className="flex flex-row gap-4 w-full">
+              <Link
+                href="/relatorios"
+                style={cardStyle}
+                className="flex-1 border p-4 rounded-lg flex items-center justify-between hover:border-emerald-400/50 transition-all group cursor-pointer"
+              >
+                <h2 className="text-lg md:text-xl font-bold uppercase tracking-wider text-white group-hover:text-emerald-400 transition-colors">
+                  RELATÓRIOS
+                </h2>
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="text-emerald-400 group-hover:scale-110 transition-transform flex-shrink-0"
+                >
+                  <path d="M15 15l-2 5L9 9l11 4-5 2zm0 0l5 5M7.188 2.239l.777 2.897M5.136 7.965l-2.898-.777M13.95 4.05l-2.122 2.122m-5.657 5.656l-2.12 2.122" />
+                </svg>
+              </Link>
+
+              <Link
+                href="/mapa"
+                style={cardStyle}
+                className="flex-1 border p-4 rounded-lg flex items-center justify-between hover:border-emerald-400/50 transition-all group cursor-pointer"
+              >
+                <h2 className="text-lg md:text-xl font-bold uppercase tracking-wider text-white group-hover:text-emerald-400 transition-colors">
+                  MAPA
+                </h2>
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="text-emerald-400 group-hover:scale-110 transition-transform flex-shrink-0"
+                >
+                  <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6" />
+                  <line x1="8" y1="2" x2="8" y2="18" />
+                  <line x1="16" y1="6" x2="16" y2="22" />
+                </svg>
+              </Link>
+            </div>
+
+            {/* CARD CLIMA */}
             <div style={cardStyle} className="border p-6 rounded-lg flex justify-between items-center">
               <div className="flex items-center gap-4">
                 <span className="text-6xl">⛅</span>
                 <div className="flex items-baseline">
                   <span className="text-6xl font-black text-white">{weather?.tempCurrent ?? 20}</span>
-                  <span className="text-sm text-emerald-300/60 ml-2">°C | °F</span>
+                  <span className="text-sm text-emerald-300/60 ml-2">°C</span>
                 </div>
               </div>
 
@@ -386,8 +547,8 @@ useEffect(() => {
               </div>
             </div>
 
+            {/* PAINEL INFERIOR: ANÁLISE INTRADIA E MAPA */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 flex-1 min-h-[280px]">
-              {/* PAINEL INFERIOR ESQUERDO: ANÁLISE INTRADIA */}
               <div style={cardStyle} className="border p-5 rounded-lg flex flex-col justify-between h-full">
                 <div className="flex justify-between items-center mb-2">
                   <h3 className="text-xl font-bold text-white tracking-wide">Análise Intradia (Hoje)</h3>
@@ -423,11 +584,12 @@ useEffect(() => {
                 </div>
               </div>
 
-              {/* PAINEL INFERIOR DIREITO: MAPA INTERATIVO DO RS */}
               <div style={cardStyle} className="border rounded-lg p-2 flex items-center justify-center h-full min-h-[240px]">
                 <MapaRS
                   estacoes={estacoes}
                   estacaoSelecionadaCodigo={estacaoAtual.codigo}
+                  zoom={6.0}
+                  center={[-30.2, -53.5]}
                 />
               </div>
             </div>
