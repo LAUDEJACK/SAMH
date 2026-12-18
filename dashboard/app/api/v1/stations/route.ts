@@ -3,6 +3,7 @@ import Database from 'better-sqlite3';
 import fs from 'fs';
 import path from 'path';
 
+export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 interface EstacaoOficialJson {
@@ -99,6 +100,11 @@ export interface PontoReferenciaResposta {
 
 const MAX_COTA_REGUA_PADRAO_M = 45.0;
 const IDADE_MAX_HORAS_PADRAO = 6.0;
+
+const DASHBOARD_DATA_DIR = path.join(process.cwd(), 'data');
+const REF_JSON_PATH = path.join(DASHBOARD_DATA_DIR, 'estacoes_referencia.json');
+const CATALOGO_JSON_PATH = path.join(DASHBOARD_DATA_DIR, 'samh_25_bacias_estacoes_rs.json');
+const DEFAULT_DB_PATH = path.join(DASHBOARD_DATA_DIR, 'samh_data.db');
 
 const FALLBACK_PONTOS_19: PontoReferenciaJson[] = [
   {
@@ -352,63 +358,55 @@ const FALLBACK_PONTOS_19: PontoReferenciaJson[] = [
   },
 ];
 
-function resolverArquivoProjeto(relativo: string): string | null {
-  const candidatos = [
-    path.resolve(process.cwd(), relativo),
-    path.resolve(process.cwd(), '..', relativo),
-    path.resolve(process.cwd(), '..', '..', relativo),
-    path.resolve(process.cwd(), '..', '..', '..', relativo),
-  ];
-  for (const candidato of candidatos) {
-    if (fs.existsSync(candidato)) return candidato;
+function lerJsonEstavel<T>(arquivoPath: string): T | null {
+  try {
+    if (!fs.existsSync(/*turbopackIgnore: true*/ arquivoPath)) return null;
+    const raw = fs.readFileSync(/*turbopackIgnore: true*/ arquivoPath, 'utf-8');
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
   }
-  return null;
 }
 
 function carregarPontosReferencia(): PontoReferenciaJson[] {
-  const refPath = resolverArquivoProjeto(path.join('data', 'estacoes_referencia.json'));
-  if (!refPath) return FALLBACK_PONTOS_19;
+  const parsed = lerJsonEstavel<EstacoesReferenciaArquivoJson | PontoReferenciaJson[]>(REF_JSON_PATH);
+  if (!parsed) return FALLBACK_PONTOS_19;
 
-  try {
-    const raw = fs.readFileSync(refPath, 'utf-8');
-    const parsed = JSON.parse(raw) as EstacoesReferenciaArquivoJson | PontoReferenciaJson[];
-    const lista = Array.isArray(parsed) ? parsed : parsed?.pontos;
-    if (Array.isArray(lista) && lista.length > 0) {
-      return [...lista].sort((a, b) => a.ordem - b.ordem);
-    }
-  } catch (err) {
-    console.warn('[SAMH 19 Pontos] Falha ao ler data/estacoes_referencia.json, usando fallback:', err);
+  const lista = Array.isArray(parsed) ? parsed : parsed?.pontos;
+  if (Array.isArray(lista) && lista.length > 0) {
+    return [...lista].sort((a, b) => a.ordem - b.ordem);
   }
   return FALLBACK_PONTOS_19;
 }
 
 function resolverCaminhoBanco(): string | null {
-  if (process.env.SAMH_DB_PATH && fs.existsSync(process.env.SAMH_DB_PATH)) {
-    return process.env.SAMH_DB_PATH;
+  const envPath = process.env.SAMH_DB_PATH?.trim();
+  if (envPath) {
+    try {
+      if (fs.existsSync(/*turbopackIgnore: true*/ envPath)) return envPath;
+    } catch {
+      return null;
+    }
   }
-  return resolverArquivoProjeto(path.join('data', 'samh_data.db'));
+  try {
+    return fs.existsSync(/*turbopackIgnore: true*/ DEFAULT_DB_PATH) ? DEFAULT_DB_PATH : null;
+  } catch {
+    return null;
+  }
 }
 
 function carregarCodigosPorBacia(): Map<string, string[]> {
   const mapa = new Map<string, string[]>();
-  const catalogoPath = resolverArquivoProjeto(path.join('data', 'samh_25_bacias_estacoes_rs.json'));
-  if (!catalogoPath) return mapa;
+  const lista = lerJsonEstavel<BaciaCatalogoJson[]>(CATALOGO_JSON_PATH);
+  if (!Array.isArray(lista)) return mapa;
 
-  try {
-    const raw = fs.readFileSync(catalogoPath, 'utf-8');
-    const lista: BaciaCatalogoJson[] = JSON.parse(raw);
-    if (!Array.isArray(lista)) return mapa;
-
-    for (const item of lista) {
-      const codBacia = String(item.bacia_cod ?? '').trim();
-      if (!codBacia) continue;
-      const codigos = Array.isArray(item.codigos_estacao)
-        ? item.codigos_estacao.map((c) => String(c).trim()).filter(Boolean)
-        : [];
-      mapa.set(codBacia, codigos);
-    }
-  } catch (err) {
-    console.warn('[SAMH 19 Pontos] Falha ao ler catálogo de bacias:', err);
+  for (const item of lista) {
+    const codBacia = String(item.bacia_cod ?? '').trim();
+    if (!codBacia) continue;
+    const codigos = Array.isArray(item.codigos_estacao)
+      ? item.codigos_estacao.map((c) => String(c).trim()).filter(Boolean)
+      : [];
+    mapa.set(codBacia, codigos);
   }
   return mapa;
 }
@@ -475,6 +473,8 @@ function buscarUltimasLeituras(dbPath: string): Map<string, EstacaoPontoDetalhe>
         vazaoAdotada: atual?.vazao_adotada ?? null,
       });
     }
+  } catch (err) {
+    console.warn('[SAMH 19 Pontos] Falha ao consultar SQLite, usando fallback:', err);
   } finally {
     db?.close();
   }

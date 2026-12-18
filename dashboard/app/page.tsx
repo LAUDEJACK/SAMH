@@ -36,6 +36,8 @@ interface EstacaoData {
   cotaInundacao: number;
   lat: number;
   lon: number;
+  subBaciaDnaee: string;
+  codSubBacia: number;
 }
 
 interface HistoryData {
@@ -60,17 +62,17 @@ interface WeatherData {
 }
 
 const ESTACOES_11_BACIAS: EstacaoData[] = [
-  { codigo: '86510000', nome: 'Muçum', rio: 'Rio Taquari / Cabeceira', cotaObs: 18.50, cotaPrev: 19.20, cotaAlerta: 18.00, cotaInundacao: 22.00, lat: -29.0833, lon: -51.8667 },
-  { codigo: '86880000', nome: 'Estrela', rio: 'Rio Taquari', cotaObs: 19.80, cotaPrev: 20.40, cotaAlerta: 17.00, cotaInundacao: 19.00, lat: -29.5000, lon: -51.9667 },
-  { codigo: '87170000', nome: 'Montenegro', rio: 'Rio Caí', cotaObs: 6.30, cotaPrev: 6.60, cotaAlerta: 5.00, cotaInundacao: 6.00, lat: -29.6833, lon: -51.4667 },
-  { codigo: '87382000', nome: 'São Leopoldo', rio: 'Rio dos Sinos', cotaObs: 4.80, cotaPrev: 5.00, cotaAlerta: 4.50, cotaInundacao: 5.10, lat: -29.7600, lon: -51.1467 },
-  { codigo: '87010000', nome: 'Triunfo', rio: 'Rio Jacuí', cotaObs: 4.70, cotaPrev: 4.90, cotaAlerta: 4.50, cotaInundacao: 5.50, lat: -29.9333, lon: -51.7167 },
-  { codigo: '87450000', nome: 'Porto Alegre', rio: 'Guaíba', cotaObs: 3.15, cotaPrev: 3.30, cotaAlerta: 3.00, cotaInundacao: 3.60, lat: -30.0346, lon: -51.2177 },
-  { codigo: '85200000', nome: 'Santa Maria', rio: 'Rio Vacacaí-Mirim', cotaObs: 5.80, cotaPrev: 6.10, cotaAlerta: 5.50, cotaInundacao: 6.50, lat: -29.6842, lon: -53.8069 },
-  { codigo: '87200000', nome: 'Uruguaiana', rio: 'Rio Uruguay', cotaObs: 8.90, cotaPrev: 9.10, cotaAlerta: 8.50, cotaInundacao: 10.00, lat: -29.7547, lon: -57.0883 },
-  { codigo: '85450000', nome: 'Passo Fundo', rio: 'Rio Passo Fundo', cotaObs: 2.10, cotaPrev: 2.15, cotaAlerta: 4.00, cotaInundacao: 5.00, lat: -28.2612, lon: -52.4083 },
-  { codigo: '87500000', nome: 'Pelotas', rio: 'Canal de São Gonçalo', cotaObs: 1.70, cotaPrev: 1.75, cotaAlerta: 2.50, cotaInundacao: 3.00, lat: -31.7654, lon: -52.3376 },
-  { codigo: '87100000', nome: 'Alegrete', rio: 'Rio Ibirapuitã', cotaObs: 9.80, cotaPrev: 10.10, cotaAlerta: 8.50, cotaInundacao: 9.70, lat: -29.7839, lon: -55.7919 },
+  { codigo: '86510000', nome: 'Muçum', rio: 'Rio Taquari / Cabeceira', cotaObs: 18.50, cotaPrev: 19.20, cotaAlerta: 18.00, cotaInundacao: 22.00, lat: -29.0833, lon: -51.8667, subBaciaDnaee: 'Rio Taquari / Cabeceira', codSubBacia: 86510000 },
+  { codigo: '86880000', nome: 'Estrela', rio: 'Rio Taquari', cotaObs: 19.80, cotaPrev: 20.40, cotaAlerta: 17.00, cotaInundacao: 19.00, lat: -29.5000, lon: -51.9667, subBaciaDnaee: 'Rio Taquari', codSubBacia: 86880000 },
+  { codigo: '87170000', nome: 'Montenegro', rio: 'Rio Caí', cotaObs: 6.30, cotaPrev: 6.60, cotaAlerta: 5.00, cotaInundacao: 6.00, lat: -29.6833, lon: -51.4667, subBaciaDnaee: 'Rio Caí', codSubBacia: 87170000 },
+  { codigo: '87382000', nome: 'São Leopoldo', rio: 'Rio dos Sinos', cotaObs: 4.80, cotaPrev: 5.00, cotaAlerta: 4.50, cotaInundacao: 5.10, lat: -29.7600, lon: -51.1467, subBaciaDnaee: 'Rio dos Sinos', codSubBacia: 87382000 },
+  { codigo: '87010000', nome: 'Triunfo', rio: 'Rio Jacuí', cotaObs: 4.70, cotaPrev: 4.90, cotaAlerta: 4.50, cotaInundacao: 5.50, lat: -29.9333, lon: -51.7167, subBaciaDnaee: 'Rio Jacuí', codSubBacia: 87010000 },
+  { codigo: '87450000', nome: 'Porto Alegre', rio: 'Guaíba', cotaObs: 3.15, cotaPrev: 3.30, cotaAlerta: 3.00, cotaInundacao: 3.60, lat: -30.0346, lon: -51.2177, subBaciaDnaee: 'Guaíba', codSubBacia: 87450000 },
+  { codigo: '85200000', nome: 'Santa Maria', rio: 'Rio Vacacaí-Mirim', cotaObs: 5.80, cotaPrev: 6.10, cotaAlerta: 5.50, cotaInundacao: 6.50, lat: -29.6842, lon: -53.8069, subBaciaDnaee: 'Rio Vacacaí-Mirim', codSubBacia: 85200000 },
+  { codigo: '87200000', nome: 'Uruguaiana', rio: 'Rio Uruguay', cotaObs: 8.90, cotaPrev: 9.10, cotaAlerta: 8.50, cotaInundacao: 10.00, lat: -29.7547, lon: -57.0883, subBaciaDnaee: 'Rio Uruguay', codSubBacia: 87200000 },
+  { codigo: '85450000', nome: 'Passo Fundo', rio: 'Rio Passo Fundo', cotaObs: 2.10, cotaPrev: 2.15, cotaAlerta: 4.00, cotaInundacao: 5.00, lat: -28.2612, lon: -52.4083, subBaciaDnaee: 'Rio Passo Fundo', codSubBacia: 85450000 },
+  { codigo: '87500000', nome: 'Pelotas', rio: 'Canal de São Gonçalo', cotaObs: 1.70, cotaPrev: 1.75, cotaAlerta: 2.50, cotaInundacao: 3.00, lat: -31.7654, lon: -52.3376, subBaciaDnaee: 'Canal de São Gonçalo', codSubBacia: 87500000 },
+  { codigo: '87100000', nome: 'Alegrete', rio: 'Rio Ibirapuitã', cotaObs: 9.80, cotaPrev: 10.10, cotaAlerta: 8.50, cotaInundacao: 9.70, lat: -29.7839, lon: -55.7919, subBaciaDnaee: 'Rio Ibirapuitã', codSubBacia: 87100000 },
 ];
 
 const CIDADE_COORDS: Record<string, { lat: number; lon: number; nome: string }> = {
@@ -86,6 +88,14 @@ const CIDADE_COORDS: Record<string, { lat: number; lon: number; nome: string }> 
   '87500000': { lat: -31.7654, lon: -52.3376, nome: 'Pelotas' },
   '87100000': { lat: -29.7839, lon: -55.7919, nome: 'Alegrete' },
 };
+
+function parseCodSubBacia(valor: unknown, codigoFallback: string): number {
+  if (typeof valor === 'number' && Number.isFinite(valor)) return valor;
+  const parsed = Number(valor);
+  if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  const parsedFallback = Number(codigoFallback);
+  return Number.isFinite(parsedFallback) ? parsedFallback : 0;
+}
 
 function calcularStatus(est: EstacaoData): { texto: string; cor: string } {
   const cota = est.cotaObs;
@@ -249,13 +259,20 @@ export default function Dashboard() {
         if (res.ok) {
           const estacoesAPI = await res.json();
           if (Array.isArray(estacoesAPI) && estacoesAPI.length > 0) {
-            const estacoesFormatadas = estacoesAPI.map((e: any) => {
+            const estacoesFormatadas: EstacaoData[] = estacoesAPI.map((e: any) => {
               const cotaObsRaw = e.cotaObs ?? e.cota_obs ?? e.cota_observada;
               const cotaPrevRaw = e.cotaPrev ?? e.cota_prev ?? e.cota_prevista;
+              const codigo = String(e.codigo ?? '');
+              const rio = String(e.rio ?? '');
               return {
                 ...e,
+                codigo,
+                nome: String(e.nome ?? codigo),
+                rio,
                 cotaObs: typeof cotaObsRaw === 'number' ? cotaObsRaw : (parseFloat(cotaObsRaw) || null),
                 cotaPrev: typeof cotaPrevRaw === 'number' ? cotaPrevRaw : (parseFloat(cotaPrevRaw) || null),
+                subBaciaDnaee: String(e.subBaciaDnaee ?? e.sub_bacia_dnaee ?? rio ?? ''),
+                codSubBacia: parseCodSubBacia(e.codSubBacia ?? e.cod_sub_bacia, codigo),
               };
             });
             setEstacoes(estacoesFormatadas);
@@ -300,6 +317,12 @@ export default function Dashboard() {
 
   const estacaoAtual = estacoes[estacaoIndex];
   const statusAtual = calcularStatus(estacaoAtual);
+
+  const estacoesMapa = estacoes.map((e) => ({
+    ...e,
+    subBaciaDnaee: String(e.subBaciaDnaee ?? e.rio ?? ''),
+    codSubBacia: parseCodSubBacia(e.codSubBacia, e.codigo),
+  }));
 
   const variacaoCm = hourlyData.length > 0
     ? Math.round((hourlyData[hourlyData.length - 1].cota_observada - hourlyData[0].cota_observada) * 100)
@@ -586,7 +609,7 @@ export default function Dashboard() {
 
               <div style={cardStyle} className="border rounded-lg p-2 flex items-center justify-center h-full min-h-[240px]">
                 <MapaRS
-                  estacoes={estacoes}
+                  estacoes={estacoesMapa}
                   estacaoSelecionadaCodigo={estacaoAtual.codigo}
                   zoom={6.0}
                   center={[-30.2, -53.5]}
