@@ -166,12 +166,7 @@ export default function MapaPage() {
             alertasInmet={alertasVigentes}
           />
 
-          <div className="absolute top-3 right-3 z-[9999] bg-[#03120c]/90 backdrop-blur-md border border-[#0e3829] text-emerald-300 px-3 py-2 rounded-md text-xs shadow-2xl flex items-center gap-2">
-            <span className={`h-2.5 w-2.5 rounded-full ${alertasVigentes.length > 0 ? 'bg-amber-400 animate-ping' : 'bg-emerald-500'}`} />
-            <span>{alertasVigentes.length > 0 ? `${alertasVigentes.length} Alerta(s) Ativo(s)` : 'Sem Alertas Meteorológicos Vigentes'}</span>
-          </div>
-
-          <div className="absolute bottom-3 left-14 z-[9999] bg-[#03120c]/90 backdrop-blur-md border border-[#0e3829] text-emerald-300 px-3 py-1.5 rounded-md text-[11px] font-mono shadow-2xl pointer-events-none">
+          <div className="absolute bottom-3 left-14 z-[1000] bg-[#03120c]/90 backdrop-blur-md border border-[#0e3829] text-emerald-300 px-3 py-1.5 rounded-md text-[11px] font-mono shadow-2xl pointer-events-none select-none">
             Desenvolvido por Laudecir Jr. Cardoso | SAMH — 2026
           </div>
         </div>
