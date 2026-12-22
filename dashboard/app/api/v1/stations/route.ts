@@ -1,10 +1,26 @@
 import { NextResponse } from 'next/server';
-import Database from 'better-sqlite3';
+import { createRequire } from 'module';
 import fs from 'fs';
 import path from 'path';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+const require = createRequire(import.meta.url);
+
+interface SqliteStatementLike {
+  all: (...params: unknown[]) => unknown[];
+}
+
+interface SqliteDatabaseLike {
+  prepare: (sql: string) => SqliteStatementLike;
+  close: () => void;
+}
+
+type BetterSqlite3Constructor = new (
+  filename: string,
+  options?: { readonly?: boolean; fileMustExist?: boolean }
+) => SqliteDatabaseLike;
 
 interface EstacaoOficialJson {
   codigo: string;
@@ -430,9 +446,27 @@ function cotaNaFaixaRegua(cota: number | null, tetoRegua: number): boolean {
   return cota !== null && Number.isFinite(cota) && cota >= -2.0 && cota <= tetoRegua;
 }
 
+function carregarBetterSqlite3(): BetterSqlite3Constructor | null {
+  try {
+    const mod = require('better-sqlite3') as
+      | BetterSqlite3Constructor
+      | { default?: BetterSqlite3Constructor };
+    if (typeof mod === 'function') return mod;
+    if (mod && typeof mod.default === 'function') return mod.default;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 function buscarUltimasLeituras(dbPath: string): Map<string, EstacaoPontoDetalhe> {
   const resultado = new Map<string, EstacaoPontoDetalhe>();
-  let db: Database.Database | null = null;
+  const Database = carregarBetterSqlite3();
+  if (!Database) {
+    return resultado;
+  }
+
+  let db: SqliteDatabaseLike | null = null;
 
   try {
     db = new Database(dbPath, { readonly: true, fileMustExist: true });
