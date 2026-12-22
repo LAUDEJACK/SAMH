@@ -32,4 +32,4 @@ jobs:
           ANA_LOG_FILE: "false"
           SAMH_INCLUIR_CATALOGO_BACIAS: "false"
         run: |
-          python scripts/ingestao_ana.py --once
+          python src/ingestao_telemetria.py --once
