@@ -9,6 +9,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+import urllib.request
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -49,6 +50,10 @@ CATALOGO_BACIAS_PATH = os.path.join(PROJETO_RAIZ, "data", "samh_25_bacias_estaco
 PASTA_DADOS = os.path.dirname(os.path.abspath(DB_PATH))
 PID_PATH = os.getenv("SAMH_INGESTAO_PID_PATH") or os.path.join(PASTA_DADOS, "ingestao_daemon.pid")
 DAEMON_LOG_PATH = os.getenv("SAMH_INGESTAO_LOG_PATH") or os.path.join(PASTA_DADOS, "ingestao_daemon.log")
+
+TURSO_DATABASE_URL = os.getenv("TURSO_DATABASE_URL", "").strip()
+TURSO_AUTH_TOKEN = os.getenv("TURSO_AUTH_TOKEN", "").strip()
+TURSO_ATIVO = bool(TURSO_DATABASE_URL and TURSO_AUTH_TOKEN)
 
 LOG_LEVEL_NAME = os.getenv("ANA_LOG_LEVEL", "INFO").upper()
 LOG_LEVEL = getattr(logging, LOG_LEVEL_NAME, logging.INFO)
@@ -313,8 +318,57 @@ def obter_token() -> str | None:
 
 
 # ---------------------------------------------------------------------------
-# Persistência SQLite
+# Persistência Híbrida (SQLite Local + Turso/libSQL HTTP)
 # ---------------------------------------------------------------------------
+def _turso_pipeline_url() -> str:
+    base = TURSO_DATABASE_URL.replace("libsql://", "https://").rstrip("/")
+    return f"{base}/v2/pipeline"
+
+
+def _turso_exec(statements: list[tuple[str, list[Any]]]) -> list[dict[str, Any]]:
+    requests_payload: list[dict[str, Any]] = []
+    for sql, params in statements:
+        stmt: dict[str, Any] = {"sql": sql}
+        if params:
+            args: list[dict[str, Any]] = []
+            for p in params:
+                if p is None:
+                    args.append({"type": "null"})
+                elif isinstance(p, bool):
+                    args.append({"type": "integer", "value": str(int(p))})
+                elif isinstance(p, int):
+                    args.append({"type": "integer", "value": str(p)})
+                elif isinstance(p, float):
+                    args.append({"type": "float", "value": p})
+                else:
+                    args.append({"type": "text", "value": str(p)})
+            stmt["args"] = args
+        requests_payload.append({"type": "execute", "stmt": stmt})
+    requests_payload.append({"type": "close"})
+
+    req = urllib.request.Request(
+        _turso_pipeline_url(),
+        data=json.dumps({"requests": requests_payload}).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {TURSO_AUTH_TOKEN}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=35) as resp:
+        body = resp.read().decode("utf-8")
+        if resp.status >= 400:
+            raise RuntimeError(f"Turso HTTP {resp.status}: {body[:240]}")
+        data = json.loads(body)
+
+    results = data.get("results", [])
+    for item in results:
+        if item.get("type") == "error":
+            err = item.get("error", {})
+            raise RuntimeError(f"Turso SQL error: {err.get('message', err)}")
+    return results
+
+
 def _conectar_sqlite(db_path: str) -> sqlite3.Connection:
     conn = sqlite3.connect(db_path, timeout=30.0)
     conn.execute("PRAGMA journal_mode=WAL")
@@ -324,22 +378,31 @@ def _conectar_sqlite(db_path: str) -> sqlite3.Connection:
 
 
 def inicializar_banco(db_path: str = DB_PATH) -> None:
+    ddl_table = """
+        CREATE TABLE IF NOT EXISTS leituras_telemetricas (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            codigo_estacao TEXT NOT NULL,
+            nome_estacao TEXT NOT NULL,
+            cota_observada REAL NOT NULL,
+            data_hora TEXT NOT NULL,
+            chuva_adotada REAL,
+            vazao_adotada REAL,
+            UNIQUE(codigo_estacao, data_hora)
+        )
+    """
+    ddl_index = """
+        CREATE INDEX IF NOT EXISTS idx_leituras_estacao_data
+        ON leituras_telemetricas (codigo_estacao, data_hora DESC)
+    """
+
+    if TURSO_ATIVO:
+        _turso_exec([(ddl_table, []), (ddl_index, [])])
+        log.info("Persistência remota Turso ativa para leituras_telemetricas.")
+        return
+
     os.makedirs(os.path.dirname(db_path), exist_ok=True)
     with _conectar_sqlite(db_path) as conn:
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS leituras_telemetricas (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                codigo_estacao TEXT NOT NULL,
-                nome_estacao TEXT NOT NULL,
-                cota_observada REAL NOT NULL,
-                data_hora TEXT NOT NULL,
-                chuva_adotada REAL,
-                vazao_adotada REAL,
-                UNIQUE(codigo_estacao, data_hora)
-            )
-            """
-        )
+        conn.execute(ddl_table)
         colunas_existentes = {
             row[1] for row in conn.execute("PRAGMA table_info(leituras_telemetricas)").fetchall()
         }
@@ -347,32 +410,46 @@ def inicializar_banco(db_path: str = DB_PATH) -> None:
             conn.execute("ALTER TABLE leituras_telemetricas ADD COLUMN chuva_adotada REAL")
         if "vazao_adotada" not in colunas_existentes:
             conn.execute("ALTER TABLE leituras_telemetricas ADD COLUMN vazao_adotada REAL")
+        conn.execute(ddl_index)
         conn.commit()
 
 
 def salvar_leituras(leituras: list[LeituraTelemetrica], db_path: str = DB_PATH) -> int:
     if not leituras:
         return 0
+
+    sql_insert = """
+        INSERT OR IGNORE INTO leituras_telemetricas
+            (codigo_estacao, nome_estacao, cota_observada, data_hora, chuva_adotada, vazao_adotada)
+        VALUES (?, ?, ?, ?, ?, ?)
+    """
+    linhas = [
+        (
+            item.codigo_estacao,
+            item.nome_estacao,
+            item.cota_observada,
+            item.data_hora,
+            item.chuva_adotada,
+            item.vazao_adotada,
+        )
+        for item in leituras
+    ]
+
+    if TURSO_ATIVO:
+        tamanho_lote = 100
+        inseridas = 0
+        for i in range(0, len(linhas), tamanho_lote):
+            lote = linhas[i : i + tamanho_lote]
+            res = _turso_exec([(sql_insert, list(params)) for params in lote])
+            for r in res:
+                if r.get("type") == "ok":
+                    exec_res = r.get("response", {}).get("result", {})
+                    inseridas += int(exec_res.get("affected_row_count", 0) or 0)
+        return inseridas
+
     with _conectar_sqlite(db_path) as conn:
         antes = conn.total_changes
-        conn.executemany(
-            """
-            INSERT OR IGNORE INTO leituras_telemetricas
-                (codigo_estacao, nome_estacao, cota_observada, data_hora, chuva_adotada, vazao_adotada)
-            VALUES (?, ?, ?, ?, ?, ?)
-            """,
-            [
-                (
-                    item.codigo_estacao,
-                    item.nome_estacao,
-                    item.cota_observada,
-                    item.data_hora,
-                    item.chuva_adotada,
-                    item.vazao_adotada,
-                )
-                for item in leituras
-            ],
-        )
+        conn.executemany(sql_insert, linhas)
         conn.commit()
         return conn.total_changes - antes
 
@@ -694,7 +771,7 @@ def executar_ciclo() -> bool:
             continue
 
         if leituras:
-            novas = salvar_leituras(leituras)
+            novas = salvar_leituras(leituras, DB_PATH)
             ultima = max(leituras, key=lambda x: x.data_hora)
             estacoes_com_dados += 1
             log.info(
@@ -756,7 +833,7 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
-    inicializar_banco()
+    inicializar_banco(DB_PATH)
 
     if args.status:
         mostrar_status_daemon()
