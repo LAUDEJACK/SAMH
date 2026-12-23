@@ -31,3 +31,5 @@ data/
 # Byte-code do Python
 __pycache__/
 *.py[cod]
+.vercel
+.env*
