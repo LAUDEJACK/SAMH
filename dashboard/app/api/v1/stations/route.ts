@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { createClient, type Client } from '@libsql/client';
 import { createRequire } from 'module';
 import fs from 'fs';
 import path from 'path';
@@ -116,6 +117,8 @@ export interface PontoReferenciaResposta {
 
 const MAX_COTA_REGUA_PADRAO_M = 45.0;
 const IDADE_MAX_HORAS_PADRAO = 6.0;
+const JANELA_HISTORICO_PADRAO_DIAS = 30;
+const JANELA_HISTORICO_MAX_DIAS = 90;
 
 const DASHBOARD_DATA_DIR = path.join(process.cwd(), 'data');
 const REF_JSON_PATH = path.join(DASHBOARD_DATA_DIR, 'estacoes_referencia.json');
@@ -374,6 +377,10 @@ const FALLBACK_PONTOS_19: PontoReferenciaJson[] = [
   },
 ];
 
+let cachedTursoClient: Client | null = null;
+let cachedTursoUrl = '';
+let cachedTursoToken = '';
+
 function lerJsonEstavel<T>(arquivoPath: string): T | null {
   try {
     if (!fs.existsSync(/*turbopackIgnore: true*/ arquivoPath)) return null;
@@ -411,6 +418,19 @@ function resolverCaminhoBanco(): string | null {
   }
 }
 
+function obterClienteTurso(): Client | null {
+  const url = process.env.TURSO_DATABASE_URL?.trim() ?? '';
+  const authToken = process.env.TURSO_AUTH_TOKEN?.trim() ?? '';
+  if (!url || !authToken) return null;
+
+  if (!cachedTursoClient || cachedTursoUrl !== url || cachedTursoToken !== authToken) {
+    cachedTursoClient = createClient({ url, authToken });
+    cachedTursoUrl = url;
+    cachedTursoToken = authToken;
+  }
+  return cachedTursoClient;
+}
+
 function carregarCodigosPorBacia(): Map<string, string[]> {
   const mapa = new Map<string, string[]>();
   const lista = lerJsonEstavel<BaciaCatalogoJson[]>(CATALOGO_JSON_PATH);
@@ -446,6 +466,59 @@ function cotaNaFaixaRegua(cota: number | null, tetoRegua: number): boolean {
   return cota !== null && Number.isFinite(cota) && cota >= -2.0 && cota <= tetoRegua;
 }
 
+function parseJanelaDias(request?: Request): number {
+  if (!request) return JANELA_HISTORICO_PADRAO_DIAS;
+  try {
+    const { searchParams } = new URL(request.url);
+    const raw = searchParams.get('days') ?? searchParams.get('janelaDias');
+    if (!raw) return JANELA_HISTORICO_PADRAO_DIAS;
+    const parsed = Number.parseInt(raw, 10);
+    if (!Number.isFinite(parsed) || parsed <= 0) return JANELA_HISTORICO_PADRAO_DIAS;
+    return Math.min(parsed, JANELA_HISTORICO_MAX_DIAS);
+  } catch {
+    return JANELA_HISTORICO_PADRAO_DIAS;
+  }
+}
+
+function normalizarNumeroOpcional(valor: unknown): number | null {
+  if (valor === null || valor === undefined || valor === '') return null;
+  const n = Number(valor);
+  return Number.isFinite(n) ? n : null;
+}
+
+function agregarLeiturasPorEstacao(rows: LeituraRow[]): Map<string, EstacaoPontoDetalhe> {
+  const resultado = new Map<string, EstacaoPontoDetalhe>();
+  const porCodigo = new Map<string, LeituraRow[]>();
+
+  for (const row of rows) {
+    const cod = String(row.codigo_estacao ?? '').trim();
+    if (!cod) continue;
+    const arr = porCodigo.get(cod) ?? [];
+    arr.push(row);
+    porCodigo.set(cod, arr);
+  }
+
+  for (const [cod, arr] of porCodigo.entries()) {
+    arr.sort((a, b) => String(b.data_hora ?? '').localeCompare(String(a.data_hora ?? '')));
+    const atual = arr[0];
+    const anterior = arr[1] ?? null;
+
+    const cotaAtualNum = normalizarNumeroOpcional(atual?.cota_observada);
+    const cotaAnteriorNum = normalizarNumeroOpcional(anterior?.cota_observada);
+
+    resultado.set(cod, {
+      codigo: cod,
+      cotaObs: cotaAtualNum !== null ? Number(cotaAtualNum.toFixed(2)) : null,
+      cotaAnterior: cotaAnteriorNum !== null ? Number(cotaAnteriorNum.toFixed(2)) : null,
+      dataHora: atual?.data_hora ?? null,
+      chuvaAdotada: normalizarNumeroOpcional(atual?.chuva_adotada),
+      vazaoAdotada: normalizarNumeroOpcional(atual?.vazao_adotada),
+    });
+  }
+
+  return resultado;
+}
+
 function carregarBetterSqlite3(): BetterSqlite3Constructor | null {
   try {
     const mod = require('better-sqlite3') as
@@ -459,14 +532,17 @@ function carregarBetterSqlite3(): BetterSqlite3Constructor | null {
   }
 }
 
-function buscarUltimasLeituras(dbPath: string): Map<string, EstacaoPontoDetalhe> {
-  const resultado = new Map<string, EstacaoPontoDetalhe>();
+function buscarLeiturasSqlite(dbPath: string, janelaDias: number): Map<string, EstacaoPontoDetalhe> {
   const Database = carregarBetterSqlite3();
   if (!Database) {
-    return resultado;
+    return new Map<string, EstacaoPontoDetalhe>();
   }
 
   let db: SqliteDatabaseLike | null = null;
+  const corteIso = new Date(Date.now() - janelaDias * 24 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, 19)
+    .replace('T', ' ');
 
   try {
     db = new Database(dbPath, { readonly: true, fileMustExist: true });
@@ -476,44 +552,68 @@ function buscarUltimasLeituras(dbPath: string): Map<string, EstacaoPontoDetalhe>
         SELECT codigo_estacao, cota_observada, data_hora, chuva_adotada, vazao_adotada
         FROM leituras_telemetricas
         WHERE cota_observada IS NOT NULL
+          AND data_hora >= ?
         ORDER BY codigo_estacao ASC, data_hora DESC
         `
       )
-      .all() as LeituraRow[];
+      .all(corteIso) as LeituraRow[];
 
-    const porCodigo = new Map<string, LeituraRow[]>();
-    for (const row of rows) {
-      const cod = String(row.codigo_estacao).trim();
-      const arr = porCodigo.get(cod) ?? [];
-      arr.push(row);
-      porCodigo.set(cod, arr);
-    }
-
-    for (const [cod, arr] of porCodigo.entries()) {
-      const atual = arr[0];
-      const anterior = arr[1] ?? null;
-      resultado.set(cod, {
-        codigo: cod,
-        cotaObs:
-          atual && Number.isFinite(Number(atual.cota_observada))
-            ? Number(Number(atual.cota_observada).toFixed(2))
-            : null,
-        cotaAnterior:
-          anterior && Number.isFinite(Number(anterior.cota_observada))
-            ? Number(Number(anterior.cota_observada).toFixed(2))
-            : null,
-        dataHora: atual?.data_hora ?? null,
-        chuvaAdotada: atual?.chuva_adotada ?? null,
-        vazaoAdotada: atual?.vazao_adotada ?? null,
-      });
-    }
+    return agregarLeiturasPorEstacao(rows);
   } catch (err) {
     console.warn('[SAMH 19 Pontos] Falha ao consultar SQLite, usando fallback:', err);
+    return new Map<string, EstacaoPontoDetalhe>();
   } finally {
     db?.close();
   }
+}
 
-  return resultado;
+async function buscarLeiturasTurso(
+  client: Client,
+  janelaDias: number
+): Promise<Map<string, EstacaoPontoDetalhe>> {
+  const corteIso = new Date(Date.now() - janelaDias * 24 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, 19)
+    .replace('T', ' ');
+
+  const res = await client.execute({
+    sql: `
+      SELECT codigo_estacao, cota_observada, data_hora, chuva_adotada, vazao_adotada
+      FROM leituras_telemetricas
+      WHERE cota_observada IS NOT NULL
+        AND data_hora >= ?
+      ORDER BY codigo_estacao ASC, data_hora DESC
+    `,
+    args: [corteIso],
+  });
+
+  const rows: LeituraRow[] = res.rows.map((r) => ({
+    codigo_estacao: String(r.codigo_estacao ?? ''),
+    cota_observada: normalizarNumeroOpcional(r.cota_observada),
+    data_hora: String(r.data_hora ?? ''),
+    chuva_adotada: normalizarNumeroOpcional(r.chuva_adotada),
+    vazao_adotada: normalizarNumeroOpcional(r.vazao_adotada),
+  }));
+
+  return agregarLeiturasPorEstacao(rows);
+}
+
+async function buscarUltimasLeituras(janelaDias: number): Promise<Map<string, EstacaoPontoDetalhe>> {
+  const turso = obterClienteTurso();
+  if (turso) {
+    try {
+      return await buscarLeiturasTurso(turso, janelaDias);
+    } catch (err) {
+      console.warn('[SAMH 19 Pontos] Falha ao consultar Turso, tentando SQLite local:', err);
+    }
+  }
+
+  const dbPath = resolverCaminhoBanco();
+  if (!dbPath) {
+    return new Map<string, EstacaoPontoDetalhe>();
+  }
+
+  return buscarLeiturasSqlite(dbPath, janelaDias);
 }
 
 function selecionarEstacaoDestaqueValida(
@@ -552,13 +652,11 @@ function selecionarEstacaoDestaqueValida(
   };
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
+    const janelaDias = parseJanelaDias(request);
     const pontosConfig = carregarPontosReferencia();
-    const dbPath = resolverCaminhoBanco();
-    const leiturasPorEstacao = dbPath
-      ? buscarUltimasLeituras(dbPath)
-      : new Map<string, EstacaoPontoDetalhe>();
+    const leiturasPorEstacao = await buscarUltimasLeituras(janelaDias);
     const codigosPorBacia = carregarCodigosPorBacia();
 
     const resposta: PontoReferenciaResposta[] = pontosConfig.map((ponto) => {
