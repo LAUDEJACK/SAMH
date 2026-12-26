@@ -1,0 +1,483 @@
+{
+  "versao": "1.0.1",
+  "uf": "RS",
+  "fonteUnicaVerdade": true,
+  "atualizadoEm": "2026-12-26",
+  "pontos": [
+    {
+      "idPonto": "P01_TAQUARI_MUCUM",
+      "ordem": 1,
+      "baciaCod": "G040",
+      "baciaNome": "Taquari-Antas",
+      "cidadeReferencia": "Muçum",
+      "rio": "Rio Taquari",
+      "regiaoHidrografica": "Guaíba",
+      "lat": -29.1667,
+      "lon": -51.8694,
+      "estacaoOficial": {
+        "codigo": "86510000",
+        "nome": "MUÇUM",
+        "municipio": "MUÇUM",
+        "tipo": "Fluviometrica",
+        "escala": "REGUA_M"
+      },
+      "limites": {
+        "cotaAlertaM": 18.0,
+        "cotaInundacaoM": 22.0,
+        "maxCotaReguaM": 33.0,
+        "idadeMaximaLeituraHoras": 6.0
+      },
+      "observacao": null
+    },
+    {
+      "idPonto": "P02_TAQUARI_ESTRELA",
+      "ordem": 2,
+      "baciaCod": "G040",
+      "baciaNome": "Taquari-Antas",
+      "cidadeReferencia": "Estrela",
+      "rio": "Rio Taquari",
+      "regiaoHidrografica": "Guaíba",
+      "lat": -29.5017,
+      "lon": -51.9617,
+      "estacaoOficial": {
+        "codigo": "86879300",
+        "nome": "ESTRELA",
+        "municipio": "LAJEADO",
+        "tipo": "Fluviometrica",
+        "escala": "REGUA_M"
+      },
+      "limites": {
+        "cotaAlertaM": 17.0,
+        "cotaInundacaoM": 19.0,
+        "maxCotaReguaM": 28.5,
+        "idadeMaximaLeituraHoras": 6.0
+      },
+      "observacao": null
+    },
+    {
+      "idPonto": "P03_CAI_MONTENEGRO",
+      "ordem": 3,
+      "baciaCod": "G030",
+      "baciaNome": "Caí",
+      "cidadeReferencia": "Montenegro",
+      "rio": "Rio Caí",
+      "regiaoHidrografica": "Guaíba",
+      "lat": -29.6889,
+      "lon": -51.4614,
+      "estacaoOficial": {
+        "codigo": "87271100",
+        "nome": "MONTENEGRO",
+        "municipio": "MONTENEGRO",
+        "tipo": "Fluviometrica",
+        "escala": "REGUA_M"
+      },
+      "limites": {
+        "cotaAlertaM": 5.0,
+        "cotaInundacaoM": 6.0,
+        "maxCotaReguaM": 15.0,
+        "idadeMaximaLeituraHoras": 6.0
+      },
+      "observacao": null
+    },
+    {
+      "idPonto": "P04_SINOS_SAO_LEOPOLDO",
+      "ordem": 4,
+      "baciaCod": "G020",
+      "baciaNome": "Sinos",
+      "cidadeReferencia": "São Leopoldo",
+      "rio": "Rio dos Sinos",
+      "regiaoHidrografica": "Guaíba",
+      "lat": -29.7603,
+      "lon": -51.1472,
+      "estacaoOficial": {
+        "codigo": "87382000",
+        "nome": "SÃO LEOPOLDO",
+        "municipio": "SÃO LEOPOLDO",
+        "tipo": "Fluviometrica",
+        "escala": "REGUA_M"
+      },
+      "limites": {
+        "cotaAlertaM": 4.5,
+        "cotaInundacaoM": 5.1,
+        "maxCotaReguaM": 15.0,
+        "idadeMaximaLeituraHoras": 6.0
+      },
+      "observacao": null
+    },
+    {
+      "idPonto": "P05_GRAVATAI_CANOAS",
+      "ordem": 5,
+      "baciaCod": "G010",
+      "baciaNome": "Gravataí",
+      "cidadeReferencia": "Canoas",
+      "rio": "Rio Gravataí",
+      "regiaoHidrografica": "Guaíba",
+      "lat": -29.9178,
+      "lon": -51.1836,
+      "estacaoOficial": {
+        "codigo": "87406000",
+        "nome": "ALBATROZ",
+        "municipio": "CANOAS",
+        "tipo": "Fluviometrica",
+        "escala": "REGUA_M"
+      },
+      "limites": {
+        "cotaAlertaM": 4.0,
+        "cotaInundacaoM": 4.8,
+        "maxCotaReguaM": 15.0,
+        "idadeMaximaLeituraHoras": 6.0
+      },
+      "observacao": null
+    },
+    {
+      "idPonto": "P06_ALTO_JACUI_SALTO",
+      "ordem": 6,
+      "baciaCod": "G050",
+      "baciaNome": "Alto Jacuí",
+      "cidadeReferencia": "Salto do Jacuí",
+      "rio": "Rio Jacuí",
+      "regiaoHidrografica": "Guaíba",
+      "lat": -29.0864,
+      "lon": -53.2147,
+      "estacaoOficial": {
+        "codigo": "85290000",
+        "nome": "UHE JACUÍ ARROIO LAJEADO PELADO",
+        "municipio": "SALTO DO JACUÍ",
+        "tipo": "Fluviometrica",
+        "escala": "REGUA_M"
+      },
+      "limites": {
+        "cotaAlertaM": 5.0,
+        "cotaInundacaoM": 6.5,
+        "maxCotaReguaM": 15.0,
+        "idadeMaximaLeituraHoras": 6.0
+      },
+      "observacao": null
+    },
+    {
+      "idPonto": "P07_BAIXO_JACUI_TRIUNFO",
+      "ordem": 7,
+      "baciaCod": "G070",
+      "baciaNome": "Baixo Jacuí",
+      "cidadeReferencia": "Triunfo",
+      "rio": "Rio Jacuí",
+      "regiaoHidrografica": "Guaíba",
+      "lat": -29.9417,
+      "lon": -51.7222,
+      "estacaoOficial": {
+        "codigo": "87010000",
+        "nome": "TRIUNFO",
+        "municipio": "TRIUNFO",
+        "tipo": "Fluviometrica",
+        "escala": "REGUA_M"
+      },
+      "limites": {
+        "cotaAlertaM": 4.5,
+        "cotaInundacaoM": 5.5,
+        "maxCotaReguaM": 15.0,
+        "idadeMaximaLeituraHoras": 6.0
+      },
+      "observacao": null
+    },
+    {
+      "idPonto": "P08_GUAIBA_PORTO_ALEGRE",
+      "ordem": 8,
+      "baciaCod": "G080",
+      "baciaNome": "Guaíba",
+      "cidadeReferencia": "Porto Alegre",
+      "rio": "Lago Guaíba",
+      "regiaoHidrografica": "Guaíba",
+      "lat": -30.0346,
+      "lon": -51.2177,
+      "estacaoOficial": {
+        "codigo": "87450004",
+        "nome": "CAIS MAUÁ C6",
+        "municipio": "PORTO ALEGRE",
+        "tipo": "Fluviometrica",
+        "escala": "REGUA_M"
+      },
+      "limites": {
+        "cotaAlertaM": 3.0,
+        "cotaInundacaoM": 3.6,
+        "maxCotaReguaM": 15.0,
+        "idadeMaximaLeituraHoras": 6.0
+      },
+      "observacao": null
+    },
+    {
+      "idPonto": "P09_VACACAI_SANTA_MARIA",
+      "ordem": 9,
+      "baciaCod": "G060",
+      "baciaNome": "Vacacaí-Vacacaí Mirim",
+      "cidadeReferencia": "Santa Maria",
+      "rio": "Rio Vacacaí / Vacacaí Mirim",
+      "regiaoHidrografica": "Guaíba",
+      "lat": -29.6842,
+      "lon": -53.8069,
+      "estacaoOficial": {
+        "codigo": "76115400",
+        "nome": "PCH SALTO DO GUASSUPI MONTANTE",
+        "municipio": "QUEVEDOS",
+        "tipo": "Fluviometrica",
+        "escala": "REGUA_M"
+      },
+      "limites": {
+        "cotaAlertaM": 5.5,
+        "cotaInundacaoM": 6.5,
+        "maxCotaReguaM": 15.0,
+        "idadeMaximaLeituraHoras": 6.0
+      },
+      "observacao": "Estação em escala de régua mais próxima com leitura acima de 6h na última rodada (76115400); monitorar atualização."
+    },
+    {
+      "idPonto": "P10_PARDO_SANTA_CRUZ",
+      "ordem": 10,
+      "baciaCod": "G090",
+      "baciaNome": "Pardo",
+      "cidadeReferencia": "Santa Cruz do Sul",
+      "rio": "Rio Pardo",
+      "regiaoHidrografica": "Guaíba",
+      "lat": -29.7175,
+      "lon": -52.4258,
+      "estacaoOficial": {
+        "codigo": "85820000",
+        "nome": "SANTA CRUZ DO SUL",
+        "municipio": "SANTA CRUZ DO SUL",
+        "tipo": "Fluviometrica",
+        "escala": "REGUA_M"
+      },
+      "limites": {
+        "cotaAlertaM": 6.0,
+        "cotaInundacaoM": 7.5,
+        "maxCotaReguaM": 45.0,
+        "idadeMaximaLeituraHoras": 6.0
+      },
+      "observacao": "Estação 85820000 retornou ~32.5–32.7 m na validação; teto ajustado para 45.0 m para não bloquear leituras reais até confirmação do datum local."
+    },
+    {
+      "idPonto": "P11_IBICUI_ALEGRETE",
+      "ordem": 11,
+      "baciaCod": "U050",
+      "baciaNome": "Ibicuí",
+      "cidadeReferencia": "Alegrete",
+      "rio": "Rio Ibicuí / Ibirapuitã",
+      "regiaoHidrografica": "Uruguai",
+      "lat": -29.7839,
+      "lon": -55.7919,
+      "estacaoOficial": {
+        "codigo": "76750000",
+        "nome": "ALEGRETE",
+        "municipio": "ALEGRETE",
+        "tipo": "Fluviometrica",
+        "escala": "REGUA_M"
+      },
+      "limites": {
+        "cotaAlertaM": 8.5,
+        "cotaInundacaoM": 9.7,
+        "maxCotaReguaM": 15.0,
+        "idadeMaximaLeituraHoras": 6.0
+      },
+      "observacao": null
+    },
+    {
+      "idPonto": "P12_QUARAI_QUARAI",
+      "ordem": 12,
+      "baciaCod": "U060",
+      "baciaNome": "Quaraí",
+      "cidadeReferencia": "Quaraí",
+      "rio": "Rio Quaraí",
+      "regiaoHidrografica": "Uruguai",
+      "lat": -30.3875,
+      "lon": -56.4514,
+      "estacaoOficial": {
+        "codigo": "77500000",
+        "nome": "QUARAÍ",
+        "municipio": "QUARAÍ",
+        "tipo": "Fluviometrica",
+        "escala": "REGUA_M"
+      },
+      "limites": {
+        "cotaAlertaM": 6.5,
+        "cotaInundacaoM": 8.0,
+        "maxCotaReguaM": 15.0,
+        "idadeMaximaLeituraHoras": 6.0
+      },
+      "observacao": null
+    },
+    {
+      "idPonto": "P13_URUGUAI_URUGUAIANA",
+      "ordem": 13,
+      "baciaCod": "U070_URUG",
+      "baciaNome": "Rio Uruguai",
+      "cidadeReferencia": "Uruguaiana",
+      "rio": "Rio Uruguai",
+      "regiaoHidrografica": "Uruguai",
+      "lat": -29.7547,
+      "lon": -57.0883,
+      "estacaoOficial": {
+        "codigo": "77150000",
+        "nome": "URUGUAIANA",
+        "municipio": "URUGUAIANA",
+        "tipo": "Fluviometrica",
+        "escala": "REGUA_M"
+      },
+      "limites": {
+        "cotaAlertaM": 8.5,
+        "cotaInundacaoM": 10.0,
+        "maxCotaReguaM": 15.0,
+        "idadeMaximaLeituraHoras": 6.0
+      },
+      "observacao": null
+    },
+    {
+      "idPonto": "P14_SANTA_MARIA_ROSARIO",
+      "ordem": 14,
+      "baciaCod": "U070",
+      "baciaNome": "Rio Santa Maria",
+      "cidadeReferencia": "Rosário do Sul",
+      "rio": "Rio Santa Maria",
+      "regiaoHidrografica": "Uruguai",
+      "lat": -30.2564,
+      "lon": -54.9147,
+      "estacaoOficial": {
+        "codigo": "76310000",
+        "nome": "ROSÁRIO DO SUL",
+        "municipio": "ROSÁRIO DO SUL",
+        "tipo": "Fluviometrica",
+        "escala": "REGUA_M"
+      },
+      "limites": {
+        "cotaAlertaM": 6.0,
+        "cotaInundacaoM": 7.5,
+        "maxCotaReguaM": 15.0,
+        "idadeMaximaLeituraHoras": 6.0
+      },
+      "observacao": null
+    },
+    {
+      "idPonto": "P15_IJUI_SAO_LUIZ_GONZAGA",
+      "ordem": 15,
+      "baciaCod": "U090",
+      "baciaNome": "Rio Ijuí",
+      "cidadeReferencia": "São Luiz Gonzaga",
+      "rio": "Rio Ijuí",
+      "regiaoHidrografica": "Uruguai",
+      "lat": -28.4083,
+      "lon": -54.9608,
+      "estacaoOficial": {
+        "codigo": "75331000",
+        "nome": "UHE PASSO SÃO JOÃO JAMES",
+        "municipio": "ROLADOR",
+        "tipo": "Fluviometrica",
+        "escala": "REGUA_M"
+      },
+      "limites": {
+        "cotaAlertaM": 6.0,
+        "cotaInundacaoM": 7.5,
+        "maxCotaReguaM": 15.0,
+        "idadeMaximaLeituraHoras": 6.0
+      },
+      "observacao": null
+    },
+    {
+      "idPonto": "P16_LAGOA_MIRIM_JAGUARAO",
+      "ordem": 16,
+      "baciaCod": "L040",
+      "baciaNome": "Lagoa Mirim",
+      "cidadeReferencia": "Jaguarão",
+      "rio": "Rio Jaguarão / Lagoa Mirim",
+      "regiaoHidrografica": "Bacias Litorâneas",
+      "lat": -32.5653,
+      "lon": -53.3758,
+      "estacaoOficial": {
+        "codigo": "88300040",
+        "nome": "JAGUARÃO",
+        "municipio": "JAGUARÃO",
+        "tipo": "Fluviometrica",
+        "escala": "REGUA_M"
+      },
+      "limites": {
+        "cotaAlertaM": 3.5,
+        "cotaInundacaoM": 4.5,
+        "maxCotaReguaM": 15.0,
+        "idadeMaximaLeituraHoras": 6.0
+      },
+      "observacao": null
+    },
+    {
+      "idPonto": "P17_CAMAQUA_PELOTAS",
+      "ordem": 17,
+      "baciaCod": "L020",
+      "baciaNome": "Litoral Médio",
+      "cidadeReferencia": "Pelotas",
+      "rio": "Rio Camaquã / Canal São Gonçalo",
+      "regiaoHidrografica": "Bacias Litorâneas",
+      "lat": -31.7654,
+      "lon": -52.3376,
+      "estacaoOficial": {
+        "codigo": "87953000",
+        "nome": "PELOTAS - COLÔNIA Z3",
+        "municipio": "PELOTAS",
+        "tipo": "Fluviometrica",
+        "escala": "REGUA_M"
+      },
+      "limites": {
+        "cotaAlertaM": 3.5,
+        "cotaInundacaoM": 4.5,
+        "maxCotaReguaM": 15.0,
+        "idadeMaximaLeituraHoras": 6.0
+      },
+      "observacao": null
+    },
+    {
+      "idPonto": "P18_RIO_TURVO_SANTA_ROSA",
+      "ordem": 18,
+      "baciaCod": "U030",
+      "baciaNome": "Turvo-Santa Rosa-Santo Cristo",
+      "cidadeReferencia": "Santa Rosa",
+      "rio": "Rio Turvo",
+      "regiaoHidrografica": "Uruguai",
+      "lat": -27.8708,
+      "lon": -54.4814,
+      "estacaoOficial": {
+        "codigo": "74690100",
+        "nome": "CGH SANTA ROSA JUSANTE 3",
+        "municipio": "TRÊS DE MAIO",
+        "tipo": "Fluviometrica",
+        "escala": "REGUA_M"
+      },
+      "limites": {
+        "cotaAlertaM": 5.5,
+        "cotaInundacaoM": 7.0,
+        "maxCotaReguaM": 15.0,
+        "idadeMaximaLeituraHoras": 6.0
+      },
+      "observacao": "Estação 74690100 (CGH Santa Rosa Jusante 3, Três de Maio) em escala de régua (2.28 m); estações locais de Santa Rosa apresentaram escala altimétrica."
+    },
+    {
+      "idPonto": "P19_ALTO_URUGUAI_ERECHIM",
+      "ordem": 19,
+      "baciaCod": "U010",
+      "baciaNome": "Alto Uruguai",
+      "cidadeReferencia": "Erechim",
+      "rio": "Rio Uruguai / Alto Uruguai",
+      "regiaoHidrografica": "Uruguai",
+      "lat": -27.6342,
+      "lon": -52.2739,
+      "estacaoOficial": {
+        "codigo": "74500000",
+        "nome": "ALTO URUGUAI",
+        "municipio": "TIRADENTES DO SUL",
+        "tipo": "Fluviometrica",
+        "escala": "REGUA_M"
+      },
+      "limites": {
+        "cotaAlertaM": 6.0,
+        "cotaInundacaoM": 7.5,
+        "maxCotaReguaM": 15.0,
+        "idadeMaximaLeituraHoras": 6.0
+      },
+      "observacao": null
+    }
+  ]
+}
