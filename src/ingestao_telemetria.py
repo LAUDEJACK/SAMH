@@ -4,6 +4,7 @@ import argparse
 import json
 import logging
 import os
+import random
 import signal
 import sqlite3
 import subprocess
@@ -88,6 +89,10 @@ INTERVALO_CICLO_S = int(os.getenv("ANA_INTERVALO_S", "600"))
 PAUSA_ENTRE_ESTACOES_S = float(os.getenv("ANA_PAUSA_S", "1.5"))
 DIAS_FALLBACK_HISTORICO = int(os.getenv("ANA_DIAS_FALLBACK", "3"))
 ANA_MAX_COTA_M = float(os.getenv("ANA_MAX_COTA_M", "45.0"))
+ANA_AUTH_TIMEOUT_S = float(os.getenv("ANA_AUTH_TIMEOUT_S", "45.0"))
+ANA_AUTH_RETRIES = int(os.getenv("ANA_AUTH_RETRIES", "3"))
+ANA_AUTH_RETRY_BASE_S = float(os.getenv("ANA_AUTH_RETRY_BASE_S", "8.0"))
+ANA_SERIE_TIMEOUT_S = float(os.getenv("ANA_SERIE_TIMEOUT_S", "60.0"))
 INCLUIR_CATALOGO_BACIAS = os.getenv("SAMH_INCLUIR_CATALOGO_BACIAS", "false").lower() == "true"
 RUN_ONCE_ENV = os.getenv("ANA_RUN_ONCE", "false").lower() in ("1", "true", "yes", "sim")
 DAEMON_ENV = os.getenv("ANA_DAEMON", "false").lower() in ("1", "true", "yes", "sim")
@@ -106,12 +111,12 @@ ESTACOES_FALLBACK: tuple[dict[str, Any], ...] = (
     {"codigo": "85820000", "nome": "SANTA CRUZ DO SUL", "bacia_cod": "G090", "bacia_nome": "Pardo", "regiao_hidrografica": "Guaíba", "max_cota_m": 15.0, "oficial_19": True},
     {"codigo": "76750000", "nome": "ALEGRETE", "bacia_cod": "U050", "bacia_nome": "Ibicuí", "regiao_hidrografica": "Uruguai", "max_cota_m": 15.0, "oficial_19": True},
     {"codigo": "77500000", "nome": "QUARAÍ", "bacia_cod": "U060", "bacia_nome": "Quaraí", "regiao_hidrografica": "Uruguai", "max_cota_m": 15.0, "oficial_19": True},
-    {"codigo": "77150000", "nome": "URUGUAIANA", "bacia_cod": "U070", "bacia_nome": "Rio Uruguai", "regiao_hidrografica": "Uruguai", "max_cota_m": 15.0, "oficial_19": True},
+    {"codigo": "77150000", "nome": "URUGUAIANA", "bacia_cod": "U070_URUG", "bacia_nome": "Rio Uruguai", "regiao_hidrografica": "Uruguai", "max_cota_m": 15.0, "oficial_19": True},
     {"codigo": "76310000", "nome": "ROSÁRIO DO SUL", "bacia_cod": "U070", "bacia_nome": "Rio Santa Maria", "regiao_hidrografica": "Uruguai", "max_cota_m": 15.0, "oficial_19": True},
     {"codigo": "75331000", "nome": "UHE PASSO SÃO JOÃO JAMES", "bacia_cod": "U090", "bacia_nome": "Rio Ijuí", "regiao_hidrografica": "Uruguai", "max_cota_m": 15.0, "oficial_19": True},
     {"codigo": "88300040", "nome": "JAGUARÃO", "bacia_cod": "L040", "bacia_nome": "Lagoa Mirim", "regiao_hidrografica": "Bacias Litorâneas", "max_cota_m": 15.0, "oficial_19": True},
-    {"codigo": "87953000", "nome": "PELOTAS - COLÔNIA Z3", "bacia_cod": "L030", "bacia_nome": "Camaquã", "regiao_hidrografica": "Bacias Litorâneas", "max_cota_m": 15.0, "oficial_19": True},
-    {"codigo": "74690100", "nome": "CGH SANTA ROSA JUSANTE 3", "bacia_cod": "U080", "bacia_nome": "Rio Turvo", "regiao_hidrografica": "Uruguai", "max_cota_m": 15.0, "oficial_19": True},
+    {"codigo": "87953000", "nome": "PELOTAS - COLÔNIA Z3", "bacia_cod": "L020", "bacia_nome": "Litoral Médio", "regiao_hidrografica": "Bacias Litorâneas", "max_cota_m": 15.0, "oficial_19": True},
+    {"codigo": "74690100", "nome": "CGH SANTA ROSA JUSANTE 3", "bacia_cod": "U030", "bacia_nome": "Turvo-Santa Rosa-Santo Cristo", "regiao_hidrografica": "Uruguai", "max_cota_m": 15.0, "oficial_19": True},
     {"codigo": "74500000", "nome": "ALTO URUGUAI", "bacia_cod": "U010", "bacia_nome": "Alto Uruguai", "regiao_hidrografica": "Uruguai", "max_cota_m": 15.0, "oficial_19": True},
 )
 
@@ -237,13 +242,13 @@ class AnaSslAdapter(HTTPAdapter):
         return super().init_poolmanager(*args, **kwargs)
 
 
-def criar_sessao(com_retry: bool) -> requests.Session:
+def criar_sessao(com_retry: bool, total_retries: int = 2, backoff_factor: float = 2.0) -> requests.Session:
     session = requests.Session()
     retry = None
     if com_retry:
         retry = Retry(
-            total=3,
-            backoff_factor=3,
+            total=total_retries,
+            backoff_factor=backoff_factor,
             status_forcelist=(429, 500, 502, 503, 504),
             allowed_methods=("GET",),
             respect_retry_after_header=True,
@@ -252,19 +257,19 @@ def criar_sessao(com_retry: bool) -> requests.Session:
     session.mount("https://", AnaSslAdapter(max_retries=retry or 0))
     session.verify = VERIFY_SSL
     session.headers.update({
-        "User-Agent": "samh-ingestao/2.8",
+        "User-Agent": "samh-ingestao/2.9",
         "Accept": "*/*",
     })
     return session
 
 
-sessao_auth = criar_sessao(com_retry=True)
-sessao_dados = criar_sessao(com_retry=True)
+sessao_auth = criar_sessao(com_retry=True, total_retries=1, backoff_factor=1.5)
+sessao_dados = criar_sessao(com_retry=True, total_retries=3, backoff_factor=2.5)
 estado_auth = EstadoAuth()
 
 
 # ---------------------------------------------------------------------------
-# Autenticação com cache e backoff
+# Autenticação com cache, retry com timeout+jitter e backoff
 # ---------------------------------------------------------------------------
 def invalidar_token() -> None:
     estado_auth.token = None
@@ -285,34 +290,57 @@ def obter_token() -> str | None:
         log.warning("Autenticação em backoff. Próxima tentativa em ~%ss.", restante)
         return None
 
-    try:
-        resp = sessao_auth.get(
-            AUTH_ENDPOINT,
-            headers={
-                "Identificador": ANA_IDENTIFICADOR,
-                "Senha": ANA_SENHA,
-            },
-            timeout=35,
-        )
-        if resp.status_code == 200:
-            payload = resp.json()
-            items = payload.get("items") if isinstance(payload, dict) else {}
-            token = (items or {}).get("tokenautenticacao")
-            if token:
-                estado_auth.token = str(token).strip()
-                estado_auth.expira_em = agora + timedelta(minutes=VALIDADE_TOKEN_MIN)
-                estado_auth.falhas_consecutivas = 0
-                log.info("Token obtido (válido até ~%s).", estado_auth.expira_em.strftime("%H:%M"))
-                return estado_auth.token
-            log.error("HTTP 200 sem 'tokenautenticacao': %s", str(payload)[:200])
-        else:
-            log.error("Falha na auth: HTTP %s - %s", resp.status_code, resp.text[:200])
-    except Exception as exc:
-        log.error("Exceção na auth: %s", exc)
+    tentativas = max(1, ANA_AUTH_RETRIES)
+    ultimo_erro = ""
+
+    for tentativa in range(1, tentativas + 1):
+        try:
+            resp = sessao_auth.get(
+                AUTH_ENDPOINT,
+                headers={
+                    "Identificador": ANA_IDENTIFICADOR,
+                    "Senha": ANA_SENHA,
+                },
+                timeout=ANA_AUTH_TIMEOUT_S,
+            )
+            if resp.status_code == 200:
+                payload = resp.json()
+                items = payload.get("items") if isinstance(payload, dict) else {}
+                token = (items or {}).get("tokenautenticacao")
+                if token:
+                    estado_auth.token = str(token).strip()
+                    estado_auth.expira_em = datetime.now() + timedelta(minutes=VALIDADE_TOKEN_MIN)
+                    estado_auth.falhas_consecutivas = 0
+                    estado_auth.proxima_tentativa = datetime.min
+                    log.info("Token obtido (válido até ~%s).", estado_auth.expira_em.strftime("%H:%M"))
+                    return estado_auth.token
+                ultimo_erro = f"HTTP 200 sem tokenautenticacao: {str(payload)[:180]}"
+                log.error(ultimo_erro)
+                break
+
+            ultimo_erro = f"HTTP {resp.status_code}"
+            log.warning(
+                "Auth tentativa %d/%d falhou: HTTP %s - %s",
+                tentativa,
+                tentativas,
+                resp.status_code,
+                resp.text[:160].replace("\n", " "),
+            )
+            if resp.status_code in (400, 401, 403):
+                break
+        except Exception as exc:
+            ultimo_erro = str(exc)
+            log.warning("Auth tentativa %d/%d exceção: %s", tentativa, tentativas, exc)
+
+        if tentativa < tentativas:
+            espera = ANA_AUTH_RETRY_BASE_S * (2 ** (tentativa - 1)) + random.uniform(0.5, 3.0)
+            log.info("Aguardando %.1fs para nova tentativa de auth na ANA...", espera)
+            time.sleep(espera)
 
     estado_auth.falhas_consecutivas += 1
-    minutos_espera = min(2 ** estado_auth.falhas_consecutivas, 30)
+    minutos_espera = min(2 ** estado_auth.falhas_consecutivas, 15)
     estado_auth.proxima_tentativa = datetime.now() + timedelta(minutes=minutos_espera)
+    log.error("Falha definitiva na auth após %d tentativa(s) (%s).", tentativas, ultimo_erro)
     log.warning("Backoff de autenticação ativado por %d min.", minutos_espera)
     return None
 
@@ -482,7 +510,7 @@ def _consultar_serie(
         SERIE_ENDPOINT,
         headers={"Authorization": f"Bearer {token}"},
         params=params,
-        timeout=60,
+        timeout=ANA_SERIE_TIMEOUT_S,
     )
     if resp.status_code == 401:
         raise TokenExpiradoError("Token expirado ou inválido na consulta de série.")
@@ -736,6 +764,7 @@ def executar_ciclo() -> bool:
     )
     token = obter_token()
     if not token:
+        log.warning("Sem token da ANA neste ciclo; mantendo último estado válido no banco.")
         return False
 
     estacoes_config = carregar_estacoes_referencia()
@@ -788,7 +817,7 @@ def executar_ciclo() -> bool:
         else:
             estacoes_sem_cota += 1
             log.warning(
-                "%s (%s) [%s]: %d itens brutos, 0 leituras válidas.",
+                "%s (%s) [%s]: %d itens brutos, 0 leituras válidas (último estado válido preservado).",
                 nome,
                 codigo,
                 contexto,
@@ -833,7 +862,6 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
-    inicializar_banco(DB_PATH)
 
     if args.status:
         mostrar_status_daemon()
@@ -847,20 +875,39 @@ def main() -> None:
         iniciar_daemon_background()
         return
 
+    inicializar_banco(DB_PATH)
+
     run_once = args.once or RUN_ONCE_ENV
     if run_once:
-        executar_ciclo()
+        ok = executar_ciclo()
+        if not ok:
+            sys.exit(1)
         return
+
+    encerrar = False
+
+    def _tratar_sinal(_signum: int, _frame: Any) -> None:
+        nonlocal encerrar
+        encerrar = True
+        log.info("Sinal de encerramento recebido; encerrando após o ciclo atual.")
+
+    signal.signal(signal.SIGINT, _tratar_sinal)
+    signal.signal(signal.SIGTERM, _tratar_sinal)
 
     _registrar_pid_atual()
     try:
-        while True:
+        while not encerrar:
             try:
                 executar_ciclo()
             except Exception as exc:
                 log.exception("Falha inesperada no ciclo: %s", exc)
+            if encerrar:
+                break
             log.info("Aguardando %ds para o próximo ciclo...\n", INTERVALO_CICLO_S)
-            time.sleep(INTERVALO_CICLO_S)
+            for _ in range(INTERVALO_CICLO_S):
+                if encerrar:
+                    break
+                time.sleep(1)
     finally:
         _limpar_pid_atual()
 
