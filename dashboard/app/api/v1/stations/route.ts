@@ -78,6 +78,8 @@ interface LeituraRow {
   vazao_adotada: number | null;
 }
 
+export type StatusDadosPonto = 'fresh' | 'stale' | 'no_data';
+
 export interface EstacaoPontoDetalhe {
   codigo: string;
   cotaObs: number | null;
@@ -85,7 +87,11 @@ export interface EstacaoPontoDetalhe {
   dataHora: string | null;
   chuvaAdotada: number | null;
   vazaoAdotada: number | null;
+  isStale?: boolean;
+  idadeLeituraHoras?: number | null;
 }
+
+type MapaEstacoes = Map<string, EstacaoPontoDetalhe>;
 
 export interface PontoReferenciaResposta {
   idPonto: string;
@@ -112,6 +118,9 @@ export interface PontoReferenciaResposta {
   estacaoDestaqueCodigo: string | null;
   estacoesComDados: number;
   totalEstacoes: number;
+  statusDados: StatusDadosPonto;
+  isStale: boolean;
+  idadeLeituraHoras: number | null;
   estacoes: EstacaoPontoDetalhe[];
 }
 
@@ -254,7 +263,7 @@ const FALLBACK_PONTOS_19: PontoReferenciaJson[] = [
     lat: -29.7175,
     lon: -52.4258,
     estacaoOficial: { codigo: '85820000', nome: 'SANTA CRUZ DO SUL', municipio: 'SANTA CRUZ DO SUL', tipo: 'Fluviometrica', escala: 'REGUA_M' },
-    limites: { cotaAlertaM: 6.0, cotaInundacaoM: 7.5, maxCotaReguaM: 15.0, idadeMaximaLeituraHoras: 6.0 },
+    limites: { cotaAlertaM: 6.0, cotaInundacaoM: 7.5, maxCotaReguaM: 45.0, idadeMaximaLeituraHoras: 6.0 },
   },
   {
     idPonto: 'P11_IBICUI_ALEGRETE',
@@ -285,12 +294,12 @@ const FALLBACK_PONTOS_19: PontoReferenciaJson[] = [
   {
     idPonto: 'P13_URUGUAI_URUGUAIANA',
     ordem: 13,
-    baciaCod: 'U070',
+    baciaCod: 'U070_URUG',
     baciaNome: 'Rio Uruguai',
     cidadeReferencia: 'Uruguaiana',
     rio: 'Rio Uruguai',
     regiaoHidrografica: 'Uruguai',
-    baciasCatalogoAlternativas: ['U060', 'U050'],
+    baciasCatalogoAlternativas: ['U070', 'U060', 'U050'],
     lat: -29.7547,
     lon: -57.0883,
     estacaoOficial: { codigo: '77150000', nome: 'URUGUAIANA', municipio: 'URUGUAIANA', tipo: 'Fluviometrica', escala: 'REGUA_M' },
@@ -338,12 +347,12 @@ const FALLBACK_PONTOS_19: PontoReferenciaJson[] = [
   {
     idPonto: 'P17_CAMAQUA_PELOTAS',
     ordem: 17,
-    baciaCod: 'L030',
-    baciaNome: 'Camaquã',
+    baciaCod: 'L020',
+    baciaNome: 'Litoral Médio',
     cidadeReferencia: 'Pelotas',
     rio: 'Rio Camaquã / Canal São Gonçalo',
     regiaoHidrografica: 'Bacias Litorâneas',
-    baciasCatalogoAlternativas: ['L040'],
+    baciasCatalogoAlternativas: ['L030', 'L040'],
     lat: -31.7654,
     lon: -52.3376,
     estacaoOficial: { codigo: '87953000', nome: 'PELOTAS - COLÔNIA Z3', municipio: 'PELOTAS', tipo: 'Fluviometrica', escala: 'REGUA_M' },
@@ -352,8 +361,8 @@ const FALLBACK_PONTOS_19: PontoReferenciaJson[] = [
   {
     idPonto: 'P18_RIO_TURVO_SANTA_ROSA',
     ordem: 18,
-    baciaCod: 'U080',
-    baciaNome: 'Rio Turvo',
+    baciaCod: 'U030',
+    baciaNome: 'Turvo-Santa Rosa-Santo Cristo',
     cidadeReferencia: 'Santa Rosa',
     rio: 'Rio Turvo',
     regiaoHidrografica: 'Uruguai',
@@ -450,16 +459,18 @@ function carregarCodigosPorBacia(): Map<string, string[]> {
 function parseDataHoraMs(dataHora: string | null): number | null {
   if (!dataHora) return null;
   const limpo = dataHora.trim().replace(/\.\d+$/, '');
-  const isoLocal = limpo.replace(' ', 'T');
-  const ms = Date.parse(isoLocal);
+  const temOffset = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(limpo);
+  const iso = temOffset ? limpo : `${limpo.replace(' ', 'T')}Z`;
+  const ms = Date.parse(iso);
   return Number.isFinite(ms) ? ms : null;
 }
 
-function leituraDentroIdadeMaxima(dataHora: string | null, maxHoras: number): boolean {
+function calcularIdadeHoras(dataHora: string | null): number | null {
   const ts = parseDataHoraMs(dataHora);
-  if (ts === null) return false;
-  const idadeHoras = (Date.now() - ts) / (1000 * 60 * 60);
-  return idadeHoras <= maxHoras;
+  if (ts === null) return null;
+  const horas = (Date.now() - ts) / (1000 * 60 * 60);
+  if (!Number.isFinite(horas)) return null;
+  return Number(Math.max(0, horas).toFixed(2));
 }
 
 function cotaNaFaixaRegua(cota: number | null, tetoRegua: number): boolean {
@@ -486,7 +497,7 @@ function normalizarNumeroOpcional(valor: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-function agregarLeiturasPorEstacao(rows: LeituraRow[]): Map<string, EstacaoPontoDetalhe> {
+function agregarLeiturasPorEstacao(rows: LeituraRow[]): MapaEstacoes {
   const resultado = new Map<string, EstacaoPontoDetalhe>();
   const porCodigo = new Map<string, LeituraRow[]>();
 
@@ -505,6 +516,7 @@ function agregarLeiturasPorEstacao(rows: LeituraRow[]): Map<string, EstacaoPonto
 
     const cotaAtualNum = normalizarNumeroOpcional(atual?.cota_observada);
     const cotaAnteriorNum = normalizarNumeroOpcional(anterior?.cota_observada);
+    const idadeHoras = calcularIdadeHoras(atual?.data_hora ?? null);
 
     resultado.set(cod, {
       codigo: cod,
@@ -513,6 +525,7 @@ function agregarLeiturasPorEstacao(rows: LeituraRow[]): Map<string, EstacaoPonto
       dataHora: atual?.data_hora ?? null,
       chuvaAdotada: normalizarNumeroOpcional(atual?.chuva_adotada),
       vazaoAdotada: normalizarNumeroOpcional(atual?.vazao_adotada),
+      idadeLeituraHoras: idadeHoras,
     });
   }
 
@@ -532,7 +545,7 @@ function carregarBetterSqlite3(): BetterSqlite3Constructor | null {
   }
 }
 
-function buscarLeiturasSqlite(dbPath: string, janelaDias: number): Map<string, EstacaoPontoDetalhe> {
+function buscarLeiturasSqlite(dbPath: string, janelaDias: number): MapaEstacoes {
   const Database = carregarBetterSqlite3();
   if (!Database) {
     return new Map<string, EstacaoPontoDetalhe>();
@@ -570,7 +583,7 @@ function buscarLeiturasSqlite(dbPath: string, janelaDias: number): Map<string, E
 async function buscarLeiturasTurso(
   client: Client,
   janelaDias: number
-): Promise<Map<string, EstacaoPontoDetalhe>> {
+): Promise<MapaEstacoes> {
   const corteIso = new Date(Date.now() - janelaDias * 24 * 60 * 60 * 1000)
     .toISOString()
     .slice(0, 19)
@@ -598,7 +611,9 @@ async function buscarLeiturasTurso(
   return agregarLeiturasPorEstacao(rows);
 }
 
-async function buscarUltimasLeituras(janelaDias: number): Promise<Map<string, EstacaoPontoDetalhe>> {
+async function buscarUltimasLeituras(
+  janelaDias: number
+): Promise<MapaEstacoes> {
   const turso = obterClienteTurso();
   if (turso) {
     try {
@@ -616,39 +631,60 @@ async function buscarUltimasLeituras(janelaDias: number): Promise<Map<string, Es
   return buscarLeiturasSqlite(dbPath, janelaDias);
 }
 
-function selecionarEstacaoDestaqueValida(
+function selecionarEstacaoDestaqueComFallback(
   ponto: PontoReferenciaJson,
   estacoesVinculadas: EstacaoPontoDetalhe[]
 ): {
   destaque: EstacaoPontoDetalhe | null;
   comCotaValida: EstacaoPontoDetalhe[];
+  statusDados: StatusDadosPonto;
+  isStale: boolean;
+  idadeLeituraHoras: number | null;
 } {
   const tetoRegua = ponto.limites?.maxCotaReguaM ?? MAX_COTA_REGUA_PADRAO_M;
   const maxHoras = ponto.limites?.idadeMaximaLeituraHoras ?? IDADE_MAX_HORAS_PADRAO;
   const codOficial = String(ponto.estacaoOficial?.codigo ?? '').trim();
 
-  const comCotaValida = estacoesVinculadas.filter(
-    (e) => cotaNaFaixaRegua(e.cotaObs, tetoRegua) && leituraDentroIdadeMaxima(e.dataHora, maxHoras)
-  );
+  const comCotaValida = estacoesVinculadas.filter((e) => cotaNaFaixaRegua(e.cotaObs, tetoRegua));
 
-  const oficialValida = codOficial
-    ? comCotaValida.find((e) => e.codigo === codOficial)
+  const oficial = codOficial
+    ? estacoesVinculadas.find((e) => e.codigo === codOficial)
     : undefined;
 
-  if (!oficialValida) {
-    return { destaque: null, comCotaValida };
+  const candidata =
+    oficial && cotaNaFaixaRegua(oficial.cotaObs, tetoRegua)
+      ? oficial
+      : comCotaValida[0] ?? null;
+
+  if (!candidata) {
+    return {
+      destaque: null,
+      comCotaValida,
+      statusDados: 'no_data',
+      isStale: false,
+      idadeLeituraHoras: null,
+    };
   }
 
-  const anteriorValida = cotaNaFaixaRegua(oficialValida.cotaAnterior, tetoRegua)
-    ? oficialValida.cotaAnterior
+  const idadeHoras = candidata.idadeLeituraHoras ?? calcularIdadeHoras(candidata.dataHora);
+  const isStale = idadeHoras === null ? true : idadeHoras > maxHoras;
+  const statusDados: StatusDadosPonto = isStale ? 'stale' : 'fresh';
+
+  const anteriorValida = cotaNaFaixaRegua(candidata.cotaAnterior, tetoRegua)
+    ? candidata.cotaAnterior
     : null;
 
   return {
     destaque: {
-      ...oficialValida,
+      ...candidata,
       cotaAnterior: anteriorValida,
+      isStale,
+      idadeLeituraHoras: idadeHoras,
     },
     comCotaValida,
+    statusDados,
+    isStale,
+    idadeLeituraHoras: idadeHoras,
   };
 }
 
@@ -685,14 +721,14 @@ export async function GET(request: Request) {
             dataHora: null,
             chuvaAdotada: null,
             vazaoAdotada: null,
+            isStale: false,
+            idadeLeituraHoras: null,
           }
         );
       });
 
-      const { destaque, comCotaValida } = selecionarEstacaoDestaqueValida(
-        ponto,
-        estacoesVinculadas
-      );
+      const { destaque, comCotaValida, statusDados, isStale, idadeLeituraHoras } =
+        selecionarEstacaoDestaqueComFallback(ponto, estacoesVinculadas);
 
       const chuvas = estacoesVinculadas
         .map((e) => e.chuvaAdotada)
@@ -723,6 +759,9 @@ export async function GET(request: Request) {
         estacaoDestaqueCodigo: destaque?.codigo ?? (codOficial || null),
         estacoesComDados: comCotaValida.length,
         totalEstacoes: estacoesVinculadas.length,
+        statusDados,
+        isStale,
+        idadeLeituraHoras,
         estacoes: estacoesVinculadas,
       };
     });

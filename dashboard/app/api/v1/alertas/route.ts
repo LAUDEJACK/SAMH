@@ -91,6 +91,8 @@ export interface EstacaoPontoDetalhe {
   idadeLeituraHoras?: number | null;
 }
 
+type MapaEstacoes = Map<string, EstacaoPontoDetalhe>;
+
 export interface PontoReferenciaResposta {
   idPonto: string;
   ordem: number;
@@ -495,8 +497,8 @@ function normalizarNumeroOpcional(valor: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-function agregarLeiturasPorEstacao(rows: LeituraRow[]): Map<string, EstacaoPontoDetalhe> {
-  const resultado = new Map<string, EstacaoPontoDetalhe>();
+function agregarLeiturasPorEstacao(rows: LeituraRow[]): MapaEstacoes {
+  const resultado: MapaEstacoes = new Map();
   const porCodigo = new Map<string, LeituraRow[]>();
 
   for (const row of rows) {
@@ -543,10 +545,10 @@ function carregarBetterSqlite3(): BetterSqlite3Constructor | null {
   }
 }
 
-function buscarLeiturasSqlite(dbPath: string, janelaDias: number): Map<string, EstacaoPontoDetalhe> {
+function buscarLeiturasSqlite(dbPath: string, janelaDias: number): MapaEstacoes {
   const Database = carregarBetterSqlite3();
   if (!Database) {
-    return new Map<string, EstacaoPontoDetalhe>();
+    return new Map();
   }
 
   let db: SqliteDatabaseLike | null = null;
@@ -572,7 +574,7 @@ function buscarLeiturasSqlite(dbPath: string, janelaDias: number): Map<string, E
     return agregarLeiturasPorEstacao(rows);
   } catch (err) {
     console.warn('[SAMH 19 Pontos] Falha ao consultar SQLite, usando fallback:', err);
-    return new Map<string, EstacaoPontoDetalhe>();
+    return new Map();
   } finally {
     db?.close();
   }
@@ -581,7 +583,7 @@ function buscarLeiturasSqlite(dbPath: string, janelaDias: number): Map<string, E
 async function buscarLeiturasTurso(
   client: Client,
   janelaDias: number
-): Promise> {
+): Promise<MapaEstacoes> {
   const corteIso = new Date(Date.now() - janelaDias * 24 * 60 * 60 * 1000)
     .toISOString()
     .slice(0, 19)
@@ -609,7 +611,9 @@ async function buscarLeiturasTurso(
   return agregarLeiturasPorEstacao(rows);
 }
 
-async function buscarUltimasLeituras(janelaDias: number): Promise> {
+async function buscarUltimasLeituras(
+  janelaDias: number
+): Promise<MapaEstacoes> {
   const turso = obterClienteTurso();
   if (turso) {
     try {
@@ -621,7 +625,7 @@ async function buscarUltimasLeituras(janelaDias: number): Promise> {
 
   const dbPath = resolverCaminhoBanco();
   if (!dbPath) {
-    return new Map<string, EstacaoPontoDetalhe>();
+    return new Map();
   }
 
   return buscarLeiturasSqlite(dbPath, janelaDias);
