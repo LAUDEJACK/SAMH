@@ -5,6 +5,9 @@ import { MapContainer, TileLayer, Marker, Polygon, useMap } from 'react-leaflet'
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 
+export type TierPonto = 'core' | 'expandida';
+export type StatusDadosPonto = 'fresh' | 'stale' | 'no_data';
+
 export interface EstacaoPontoDetalhe {
   codigo: string;
   cotaObs: number | null;
@@ -12,11 +15,15 @@ export interface EstacaoPontoDetalhe {
   dataHora: string | null;
   chuvaAdotada: number | null;
   vazaoAdotada: number | null;
+  isStale?: boolean;
+  idadeLeituraHoras?: number | null;
 }
 
 export interface EstacaoData {
   idPonto?: string;
   ordem?: number;
+  tier?: TierPonto;
+  escala?: EscalaCotaPonto;
   codigo: string;
   nome: string;
   rio: string;
@@ -33,12 +40,17 @@ export interface EstacaoData {
   chuvaAdotada?: number | null;
   vazaoAdotada?: number | null;
   cotaAlerta: number;
+  cotaCritica?: number;
   cotaInundacao: number;
   lat: number;
   lon: number;
   estacaoDestaqueCodigo?: string | null;
   estacoesComDados?: number;
   totalEstacoes?: number;
+  statusDados?: StatusDadosPonto;
+  isStale?: boolean;
+  idadeLeituraHoras?: number | null;
+  observacao?: string | null;
   estacoes?: EstacaoPontoDetalhe[];
 }
 
@@ -60,6 +72,7 @@ export interface AlertaMapa {
 interface MapaRSProps {
   estacoes?: EstacaoData[];
   estacaoSelecionadaCodigo?: string;
+  tierFiltro?: TierPonto | 'all';
   zoom?: number;
   center?: [number, number];
   onSelectEstacao?: (codigo: string) => void;
@@ -179,20 +192,8 @@ const POLIGONOS_ZONAS_RS: PoligonoZonaRS[] = [
       [-31.35, -55.45],
     ],
     palavrasChave: [
-      'santa maria',
-      'bage',
-      'pelotas',
-      'rio grande',
-      'jaguarao',
-      'camaqua',
-      'sul',
-      'campanha',
-      'centro',
-      'central',
-      'vacacai',
-      'jacui',
-      'lagoa mirim',
-      'lagoa dos patos',
+      'santa maria', 'bage', 'pelotas', 'rio grande', 'jaguarao', 'camaqua',
+      'sul', 'campanha', 'centro', 'central', 'vacacai', 'jacui', 'lagoa mirim', 'lagoa dos patos',
     ],
   },
   {
@@ -206,24 +207,9 @@ const POLIGONOS_ZONAS_RS: PoligonoZonaRS[] = [
       [-29.95, -52.65],
     ],
     palavrasChave: [
-      'porto alegre',
-      'canoas',
-      'sao leopoldo',
-      'montenegro',
-      'triunfo',
-      'guaiba',
-      'sinos',
-      'cai',
-      'gravatai',
-      'taquari',
-      'pardo',
-      'santa cruz do sul',
-      'estrela',
-      'mucum',
-      'caxias do sul',
-      'serra',
-      'metropolitana',
-      'vacaria',
+      'porto alegre', 'canoas', 'sao leopoldo', 'montenegro', 'triunfo', 'guaiba',
+      'sinos', 'cai', 'gravatai', 'taquari', 'pardo', 'santa cruz do sul', 'estrela',
+      'mucum', 'caxias do sul', 'serra', 'metropolitana', 'vacaria',
     ],
   },
   {
@@ -237,21 +223,9 @@ const POLIGONOS_ZONAS_RS: PoligonoZonaRS[] = [
       [-29.65, -57.25],
     ],
     palavrasChave: [
-      'uruguaiana',
-      'alegrete',
-      'quarai',
-      'rosario do sul',
-      'sao borja',
-      'itaki',
-      'santa rosa',
-      'sao luiz gonzaga',
-      'ijui',
-      'santo angelo',
-      'missoes',
-      'noroeste',
-      'turvo',
-      'ibicui',
-      'oeste',
+      'uruguaiana', 'alegrete', 'quarai', 'rosario do sul', 'sao borja', 'itaki',
+      'santa rosa', 'sao luiz gonzaga', 'ijui', 'santo angelo', 'missoes', 'noroeste',
+      'turvo', 'ibicui', 'oeste',
     ],
   },
   {
@@ -264,14 +238,8 @@ const POLIGONOS_ZONAS_RS: PoligonoZonaRS[] = [
       [-28.65, -53.75],
     ],
     palavrasChave: [
-      'erechim',
-      'passo fundo',
-      'norte',
-      'alto uruguai',
-      'irai',
-      'frederico westphalen',
-      'soledade',
-      'carazinho',
+      'erechim', 'passo fundo', 'norte', 'alto uruguai', 'irai',
+      'frederico westphalen', 'soledade', 'carazinho',
     ],
   },
 ];
@@ -292,28 +260,16 @@ function pesoPorSeveridade(sev: AlertaMapa['severidade']): number {
 
 function isCoberturaEstadualRS(alerta: AlertaMapa): boolean {
   if (alerta.coberturaEstadualRS === true) return true;
-
   const regioes = Array.isArray(alerta.regioes) ? alerta.regioes : [];
   if (regioes.length >= 40) return true;
-
   const textoRegioes = normalizarTexto(regioes.join(' | '));
-  if (
-    textoRegioes.includes('todo o rio grande do sul') ||
-    textoRegioes.includes('todo o estado')
-  ) {
-    return true;
-  }
-
-  return false;
+  return textoRegioes.includes('todo o rio grande do sul') || textoRegioes.includes('todo o estado');
 }
 
 function resolverZonasDoAlerta(alerta: AlertaMapa): PoligonoZonaRS[] {
-  const partesTexto: string[] = [
-    alerta.titulo || '',
-    alerta.evento || '',
-    ...(Array.isArray(alerta.regioes) ? alerta.regioes : []),
-  ];
-  const textoUnificado = normalizarTexto(partesTexto.join(' | '));
+  const textoUnificado = normalizarTexto(
+    [alerta.titulo || '', alerta.evento || '', ...(Array.isArray(alerta.regioes) ? alerta.regioes : [])].join(' | ')
+  );
 
   const zonasEncontradas = POLIGONOS_ZONAS_RS.filter((zona) =>
     zona.palavrasChave.some((kw) => textoUnificado.includes(normalizarTexto(kw)))
@@ -329,30 +285,29 @@ function resolverZonasDoAlerta(alerta: AlertaMapa): PoligonoZonaRS[] {
       },
     ];
   }
-
-  if (zonasEncontradas.length > 0) {
-    return zonasEncontradas;
-  }
-
-  return [POLIGONOS_ZONAS_RS[0]];
+  return zonasEncontradas.length > 0 ? zonasEncontradas : [POLIGONOS_ZONAS_RS[0]];
 }
 
 function getIdPonto(ponto: EstacaoData): string {
   return ponto.idPonto || ponto.codigo;
 }
 
-function getTendenciaInfo(ponto: EstacaoData): {
-  seta: '↑' | '↓' | '→';
-  rotulo: string;
-  cor: string;
-} {
+function getCotaCriticaEfetiva(ponto: EstacaoData): number {
+  if (typeof ponto.cotaCritica === 'number' && Number.isFinite(ponto.cotaCritica)) {
+    return ponto.cotaCritica;
+  }
+  if (ponto.cotaInundacao > ponto.cotaAlerta) {
+    return Number((ponto.cotaAlerta + (ponto.cotaInundacao - ponto.cotaAlerta) * 0.65).toFixed(2));
+  }
+  return ponto.cotaInundacao;
+}
+
+function getTendenciaInfo(ponto: EstacaoData): { seta: '↑' | '↓' | '→'; rotulo: string; cor: string } {
   const atual = ponto.cotaObs;
   const anterior = ponto.cotaAnterior ?? ponto.cotaPrev;
-
   if (atual === null || atual === undefined || anterior === null || anterior === undefined) {
     return { seta: '→', rotulo: 'Sem tendência', cor: '#d1fae5' };
   }
-
   const diff = atual - anterior;
   if (diff > 0.005) return { seta: '↑', rotulo: 'Subindo', cor: '#fda4af' };
   if (diff < -0.005) return { seta: '↓', rotulo: 'Descendo', cor: '#6ee7b7' };
@@ -360,126 +315,90 @@ function getTendenciaInfo(ponto: EstacaoData): {
 }
 
 function getPercentualInundacao(ponto: EstacaoData): string {
-  if (
-    ponto.cotaObs === null ||
-    ponto.cotaObs === undefined ||
-    !ponto.cotaInundacao ||
-    ponto.cotaInundacao <= 0
-  ) {
+  if (ponto.escala === 'ALTITUDE_M') return 'Escala altimétrica (datum)';
+  if (ponto.escala === 'SEM_COTA_CHUVA') return 'Sem cota fluviométrica';
+
+  if (ponto.cotaObs === null || ponto.cotaObs === undefined || !ponto.cotaInundacao || ponto.cotaInundacao <= 0) {
     return 'N/D';
   }
-  const pct = Math.round((ponto.cotaObs / ponto.cotaInundacao) * 100);
-  return `${pct}% da cota de inundação`;
+  return `${Math.round((ponto.cotaObs / ponto.cotaInundacao) * 100)}% da cota de inundação`;
 }
 
 function getPrecipitacaoTexto(ponto: EstacaoData): string {
   const chuva = ponto.precipitacaoAcumuladaMm ?? ponto.chuvaAdotada;
-  if (chuva === null || chuva === undefined || Number.isNaN(Number(chuva))) {
-    return 'N/D';
-  }
+  if (chuva === null || chuva === undefined || Number.isNaN(Number(chuva))) return 'N/D';
   return `${Number(chuva).toFixed(1)} mm`;
 }
 
-function getStatusBadge(ponto: EstacaoData): { label: string; bg: string } {
-  if (ponto.cotaObs === null || ponto.cotaObs === undefined) {
-    return { label: 'SEM DADOS', bg: '#475569' };
+function getStatusBadge(ponto: EstacaoData): { label: string; bg: string; border: string; glow: string } {
+  if (ponto.escala === 'SEM_COTA_CHUVA') {
+    return { label: 'SÓ CHUVA', bg: '#0284c7', border: '#38bdf8', glow: 'rgba(56, 189, 248, 0.28)' };
   }
+  if (ponto.statusDados === 'no_data' || ponto.cotaObs === null || ponto.cotaObs === undefined) {
+    return { label: 'SEM DADOS', bg: '#475569', border: '#94a3b8', glow: 'rgba(148, 163, 184, 0.22)' };
+  }
+  if (ponto.statusDados === 'stale' || ponto.isStale) {
+    return { label: 'DESATUALIZADO', bg: '#64748b', border: '#94a3b8', glow: 'rgba(100, 116, 139, 0.22)' };
+  }
+  if (ponto.escala === 'ALTITUDE_M') {
+    return { label: 'DATUM / ALT.', bg: '#6d28d9', border: '#a78bfa', glow: 'rgba(167, 139, 250, 0.28)' };
+  }
+
+  const critica = getCotaCriticaEfetiva(ponto);
   if (ponto.cotaInundacao > 0 && ponto.cotaObs >= ponto.cotaInundacao) {
-    return { label: 'INUNDAÇÃO', bg: '#dc2626' };
+    return { label: 'INUNDAÇÃO', bg: '#dc2626', border: '#ef4444', glow: 'rgba(239, 68, 68, 0.35)' };
+  }
+  if (critica > 0 && ponto.cotaObs >= critica) {
+    return { label: 'CRÍTICO', bg: '#e11d48', border: '#f43f5e', glow: 'rgba(244, 63, 94, 0.35)' };
   }
   if (ponto.cotaAlerta > 0 && ponto.cotaObs >= ponto.cotaAlerta) {
-    return { label: 'ALERTA', bg: '#ea580c' };
+    return { label: 'ALERTA', bg: '#ea580c', border: '#fb923c', glow: 'rgba(251, 146, 60, 0.32)' };
   }
   if (ponto.cotaAlerta > 0 && ponto.cotaObs >= ponto.cotaAlerta * 0.85) {
-    return { label: 'ATENÇÃO', bg: '#d97706' };
+    return { label: 'ATENÇÃO', bg: '#d97706', border: '#fbbf24', glow: 'rgba(251, 191, 36, 0.28)' };
   }
-  return { label: 'NORMAL', bg: '#059669' };
+  return { label: 'NORMAL', bg: '#059669', border: '#10b981', glow: 'rgba(16, 185, 129, 0.28)' };
 }
+
+
 
 function getEstiloPoligonoPrincipal(sev: AlertaMapa['severidade']): L.PathOptions {
   if (sev === 'vermelho') {
-    return {
-      color: '#ef4444',
-      weight: 3.2,
-      opacity: 0.95,
-      fill: false,
-      fillOpacity: 0,
-      lineJoin: 'round',
-      lineCap: 'round',
-      className: 'samh-polygon-principal-vermelho',
-    };
+    return { color: '#ef4444', weight: 3.2, opacity: 0.95, fill: false, fillOpacity: 0, lineJoin: 'round', lineCap: 'round', className: 'samh-polygon-principal-vermelho' };
   }
   if (sev === 'laranja') {
-    return {
-      color: '#f97316',
-      weight: 3.2,
-      opacity: 0.95,
-      fill: false,
-      fillOpacity: 0,
-      lineJoin: 'round',
-      lineCap: 'round',
-      className: 'samh-polygon-principal-laranja',
-    };
+    return { color: '#f97316', weight: 3.2, opacity: 0.95, fill: false, fillOpacity: 0, lineJoin: 'round', lineCap: 'round', className: 'samh-polygon-principal-laranja' };
   }
-  return {
-    color: '#eab308',
-    weight: 3.2,
-    opacity: 0.95,
-    fill: false,
-    fillOpacity: 0,
-    lineJoin: 'round',
-    lineCap: 'round',
-    className: 'samh-polygon-principal-amarelo',
-  };
+  return { color: '#eab308', weight: 3.2, opacity: 0.95, fill: false, fillOpacity: 0, lineJoin: 'round', lineCap: 'round', className: 'samh-polygon-principal-amarelo' };
 }
 
 function getEstiloPoligonoAura(sev: AlertaMapa['severidade']): L.PathOptions {
   if (sev === 'vermelho') {
-    return {
-      color: '#f87171',
-      weight: 7,
-      opacity: 0.35,
-      fill: false,
-      fillOpacity: 0,
-      lineJoin: 'round',
-      lineCap: 'round',
-      className: 'samh-polygon-aura-vermelho',
-    };
+    return { color: '#f87171', weight: 7, opacity: 0.35, fill: false, fillOpacity: 0, lineJoin: 'round', lineCap: 'round', className: 'samh-polygon-aura-vermelho' };
   }
   if (sev === 'laranja') {
-    return {
-      color: '#fb923c',
-      weight: 7,
-      opacity: 0.35,
-      fill: false,
-      fillOpacity: 0,
-      lineJoin: 'round',
-      lineCap: 'round',
-      className: 'samh-polygon-aura-laranja',
-    };
+    return { color: '#fb923c', weight: 7, opacity: 0.35, fill: false, fillOpacity: 0, lineJoin: 'round', lineCap: 'round', className: 'samh-polygon-aura-laranja' };
   }
-  return {
-    color: '#facc15',
-    weight: 7,
-    opacity: 0.35,
-    fill: false,
-    fillOpacity: 0,
-    lineJoin: 'round',
-    lineCap: 'round',
-    className: 'samh-polygon-aura-amarelo',
-  };
+  return { color: '#facc15', weight: 7, opacity: 0.35, fill: false, fillOpacity: 0, lineJoin: 'round', lineCap: 'round', className: 'samh-polygon-aura-amarelo' };
 }
 
 function createGlowIcon(ponto: EstacaoData, isSelected: boolean) {
   let mainColor = '#10b981';
   let glowColor = 'rgba(16, 185, 129, 0.55)';
+  const critica = getCotaCriticaEfetiva(ponto);
 
-  if (ponto.cotaObs === null || ponto.cotaObs === undefined) {
+  if (ponto.statusDados === 'no_data' || ponto.cotaObs === null || ponto.cotaObs === undefined) {
     mainColor = '#94a3b8';
     glowColor = 'rgba(148, 163, 184, 0.45)';
+  } else if (ponto.statusDados === 'stale' || ponto.isStale) {
+    mainColor = '#64748b';
+    glowColor = 'rgba(100, 116, 139, 0.4)';
   } else if (ponto.cotaInundacao > 0 && ponto.cotaObs >= ponto.cotaInundacao) {
     mainColor = '#ef4444';
     glowColor = 'rgba(239, 68, 68, 0.75)';
+  } else if (critica > 0 && ponto.cotaObs >= critica) {
+    mainColor = '#e11d48';
+    glowColor = 'rgba(225, 29, 72, 0.72)';
   } else if (ponto.cotaAlerta > 0 && ponto.cotaObs >= ponto.cotaAlerta) {
     mainColor = '#f97316';
     glowColor = 'rgba(249, 115, 22, 0.75)';
@@ -546,6 +465,7 @@ function MapController({
 export default function MapaRS({
   estacoes = [],
   estacaoSelecionadaCodigo,
+  tierFiltro = 'all',
   zoom = 6.2,
   center = [-29.95, -53.4],
   onSelectEstacao,
@@ -584,36 +504,41 @@ export default function MapaRS({
 
   const buscarPontosAtualizados = useCallback(async () => {
     try {
-      const response = await fetch('/api/v1/stations', { cache: 'no-store' });
+      const url =
+        tierFiltro === 'all'
+          ? '/api/v1/stations'
+          : `/api/v1/stations?tier=${encodeURIComponent(tierFiltro)}`;
+      const response = await fetch(url, { cache: 'no-store' });
       if (!response.ok) return;
 
       const dados: EstacaoData[] = await response.json();
       if (Array.isArray(dados) && dados.length > 0) {
         setPontosInternos(dados);
-        if (onDataUpdated) {
-          onDataUpdated(dados);
-        }
+        onDataUpdated?.(dados);
       }
     } catch (erro) {
       console.error('[MapaRS] Falha ao carregar os pontos:', erro);
     }
-  }, [onDataUpdated]);
+  }, [tierFiltro, onDataUpdated]);
 
   const buscarAlertasAtualizados = useCallback(async () => {
     try {
-      const response = await fetch('/api/v1/alertas', { cache: 'no-store' });
+      const url =
+        tierFiltro === 'all'
+          ? '/api/v1/alertas'
+          : `/api/v1/alertas?tier=${encodeURIComponent(tierFiltro)}`;
+      const response = await fetch(url, { cache: 'no-store' });
       if (!response.ok) return;
 
       const dados: AlertaMapa[] = await response.json();
       if (Array.isArray(dados)) {
-        const assinatura = criarAssinaturaAlertas(dados);
-        ultimaAssinaturaAlertasRef.current = assinatura;
+        ultimaAssinaturaAlertasRef.current = criarAssinaturaAlertas(dados);
         setAlertasInternos(dados);
       }
     } catch (erro) {
       console.warn('[MapaRS] Falha ao carregar alertas:', erro);
     }
-  }, []);
+  }, [tierFiltro]);
 
   useEffect(() => {
     setIsMounted(true);
@@ -635,11 +560,15 @@ export default function MapaRS({
     };
   }, [isMounted, enableAutoRefresh, refreshIntervalMs, buscarPontosAtualizados, buscarAlertasAtualizados]);
 
+  const pontosVisiveis =
+    tierFiltro === 'all'
+      ? pontosInternos
+      : pontosInternos.filter((p) => (p.tier ?? 'core') === tierFiltro);
+
   const fonteAlertas = alertasInternos.length > 0 ? alertasInternos : alertasInmet;
 
   const areasAlertaAtivas: AlertaAreaAtiva[] = (() => {
     if (!Array.isArray(fonteAlertas) || fonteAlertas.length === 0) return [];
-
     const itens: AlertaAreaAtiva[] = [];
 
     for (let idx = 0; idx < fonteAlertas.length; idx++) {
@@ -650,39 +579,28 @@ export default function MapaRS({
       if (Array.isArray(alerta.poligonoCoords) && alerta.poligonoCoords.length >= 3) {
         const coordsValidas = alerta.poligonoCoords.filter(
           (par): par is [number, number] =>
-            Array.isArray(par) &&
-            par.length >= 2 &&
-            Number.isFinite(Number(par[0])) &&
-            Number.isFinite(Number(par[1]))
+            Array.isArray(par) && par.length >= 2 && Number.isFinite(Number(par[0])) && Number.isFinite(Number(par[1]))
         );
 
         if (coordsValidas.length >= 3) {
           const lats = coordsValidas.map((c) => c[0]);
           const lons = coordsValidas.map((c) => c[1]);
-          const minLat = Math.min(...lats);
-          const maxLat = Math.max(...lats);
-          const minLon = Math.min(...lons);
-          const maxLon = Math.max(...lons);
+          const dentroRS =
+            Math.min(...lats) >= -34.2 &&
+            Math.max(...lats) <= -26.8 &&
+            Math.min(...lons) >= -58.0 &&
+            Math.max(...lons) <= -49.5;
 
-          const recorteDentroRS =
-            minLat >= -34.2 &&
-            maxLat <= -26.8 &&
-            minLon >= -58.0 &&
-            maxLon <= -49.5;
-
-          if (recorteDentroRS) {
-            const resumoRegioes =
-              Array.isArray(alerta.regioes) && alerta.regioes.length > 0
-                ? alerta.regioes.slice(0, 6).join(', ')
-                : 'Área Afetada (INMET)';
-
+          if (dentroRS) {
             const zonaCustom: PoligonoZonaRS = {
               idZona: `INMET_GEO_${idAlerta}`,
-              nomeRegiao: resumoRegioes,
+              nomeRegiao:
+                Array.isArray(alerta.regioes) && alerta.regioes.length > 0
+                  ? alerta.regioes.slice(0, 6).join(', ')
+                  : 'Área Afetada (INMET)',
               coords: coordsValidas,
               palavrasChave: [],
             };
-
             itens.push({
               chave: `${zonaCustom.idZona}__${idx}`,
               alerta,
@@ -697,18 +615,11 @@ export default function MapaRS({
       }
 
       if (isCoberturaEstadualRS(alerta)) {
-        const zonaEstado: PoligonoZonaRS = {
-          idZona: 'ESTADO_RS_COMPLETO',
-          nomeRegiao: 'Todo o Rio Grande do Sul',
-          coords: POLIGONO_ESTADO_RS,
-          palavrasChave: [],
-        };
-
-        const coordsSuavizadas = suavizarPoligonoCantos(zonaEstado.coords, 2, 0.14);
+        const coordsSuavizadas = suavizarPoligonoCantos(POLIGONO_ESTADO_RS, 2, 0.14);
         itens.push({
-          chave: `${zonaEstado.idZona}__${idAlerta}__${idx}`,
+          chave: `ESTADO_RS_COMPLETO__${idAlerta}__${idx}`,
           alerta,
-          zona: zonaEstado,
+          zona: { idZona: 'ESTADO_RS_COMPLETO', nomeRegiao: 'Todo o Rio Grande do Sul', coords: POLIGONO_ESTADO_RS, palavrasChave: [] },
           coordsSuavizadas,
           coordsAura: expandirPoligonoAura(coordsSuavizadas, 1.012),
           pesoSeveridade: peso,
@@ -747,34 +658,21 @@ export default function MapaRS({
   const alertaAtivoDetalhe =
     indiceAlertaAtivo !== null ? areasAlertaAtivas[indiceAlertaAtivo] ?? null : null;
 
-  const abrirAlertaMaisSevero = () => {
-    if (areasAlertaAtivas.length === 0) return;
-    setIndiceAlertaAtivo(areasAlertaAtivas.length - 1);
-  };
-
   const handleSelecionarPonto = (ponto: EstacaoData) => {
     const id = getIdPonto(ponto);
     setIndiceAlertaAtivo(null);
     setIdSelecionado(id);
-    if (onSelectEstacao) {
-      onSelectEstacao(id);
-    }
+    onSelectEstacao?.(id);
   };
 
   const pontoSelecionado = idSelecionado
-    ? pontosInternos.find((p) => getIdPonto(p) === idSelecionado || p.codigo === idSelecionado) ?? null
+    ? pontosVisiveis.find((p) => getIdPonto(p) === idSelecionado || p.codigo === idSelecionado) ?? null
     : null;
 
   if (!isMounted) {
     return (
       <div
-        style={{
-          backgroundColor: '#06291c',
-          borderRadius: '16px',
-          position: 'relative',
-          zIndex: 1,
-          isolation: 'isolate',
-        }}
+        style={{ backgroundColor: '#06291c', borderRadius: '16px', position: 'relative', zIndex: 1, isolation: 'isolate' }}
         className="w-full h-full min-h-[300px] flex items-center justify-center text-emerald-300 text-xs border border-[#14533a]"
       >
         Carregando Geoprocessamento do RS...
@@ -786,12 +684,8 @@ export default function MapaRS({
   const tendenciaSel = pontoSelecionado ? getTendenciaInfo(pontoSelecionado) : null;
   const percentualSel = pontoSelecionado ? getPercentualInundacao(pontoSelecionado) : null;
   const chuvaSel = pontoSelecionado ? getPrecipitacaoTexto(pontoSelecionado) : null;
-  const cidadeSel = pontoSelecionado
-    ? (pontoSelecionado.cidadeReferencia || pontoSelecionado.nome).toUpperCase()
-    : '';
-  const baciaSel = pontoSelecionado
-    ? (pontoSelecionado.baciaNome || pontoSelecionado.rio).toUpperCase()
-    : '';
+  const cidadeSel = pontoSelecionado ? (pontoSelecionado.cidadeReferencia || pontoSelecionado.nome).toUpperCase() : '';
+  const baciaSel = pontoSelecionado ? (pontoSelecionado.baciaNome || pontoSelecionado.rio).toUpperCase() : '';
   const estacoesVinculadas = pontoSelecionado?.estacoes ?? [];
 
   const metricBoxStyle = {
@@ -803,113 +697,53 @@ export default function MapaRS({
 
   return (
     <div
-      style={{
-        borderRadius: '16px',
-        position: 'relative',
-        zIndex: 1,
-        isolation: 'isolate',
-        overflow: 'hidden',
-      }}
+      style={{ borderRadius: '16px', position: 'relative', zIndex: 1, isolation: 'isolate', overflow: 'hidden' }}
       className="w-full h-full min-h-[300px] border border-[#14533a]"
     >
       <style>{`
         @keyframes pulsarBordaAlerta {
-          0%, 100% {
-            stroke-opacity: 0.98;
-            stroke-width: 3.2;
-          }
-          50% {
-            stroke-opacity: 0.25;
-            stroke-width: 5.2;
-          }
+          0%, 100% { stroke-opacity: 0.98; stroke-width: 3.2; }
+          50% { stroke-opacity: 0.25; stroke-width: 5.2; }
         }
         @keyframes pulsarAuraAlerta {
-          0%, 100% {
-            stroke-opacity: 0.4;
-          }
-          50% {
-            stroke-opacity: 0.08;
-          }
+          0%, 100% { stroke-opacity: 0.4; }
+          50% { stroke-opacity: 0.08; }
         }
-        .samh-polygon-principal-amarelo,
-        .samh-polygon-principal-laranja,
-        .samh-polygon-principal-vermelho {
-          fill: none !important;
-          fill-opacity: 0 !important;
-          animation: pulsarBordaAlerta 1.8s ease-in-out infinite;
+        .samh-polygon-principal-amarelo, .samh-polygon-principal-laranja, .samh-polygon-principal-vermelho {
+          fill: none !important; fill-opacity: 0 !important; animation: pulsarBordaAlerta 1.8s ease-in-out infinite;
         }
-        .samh-polygon-aura-amarelo,
-        .samh-polygon-aura-laranja,
-        .samh-polygon-aura-vermelho {
-          fill: none !important;
-          fill-opacity: 0 !important;
-          animation: pulsarAuraAlerta 1.8s ease-in-out infinite;
+        .samh-polygon-aura-amarelo, .samh-polygon-aura-laranja, .samh-polygon-aura-vermelho {
+          fill: none !important; fill-opacity: 0 !important; animation: pulsarAuraAlerta 1.8s ease-in-out infinite;
         }
-        .leaflet-container {
-          z-index: 1 !important;
-        }
-        .leaflet-pane,
-        .leaflet-top,
-        .leaflet-bottom {
-          z-index: 2 !important;
-        }
+        .leaflet-container { z-index: 1 !important; }
+        .leaflet-pane, .leaflet-top, .leaflet-bottom { z-index: 2 !important; }
       `}</style>
 
       <div style={{ borderRadius: '16px' }} className="w-full h-full min-h-[300px] overflow-hidden">
-        <MapContainer
-          center={center}
-          zoom={zoom}
-          zoomSnap={0.1}
-          zoomDelta={0.25}
-          scrollWheelZoom={true}
-          className="w-full h-full min-h-[300px]"
-        >
-          <MapController
-            center={center}
-            zoom={zoom}
-            pontos={pontosInternos}
-            autoFitBounds={autoFitBounds}
-          />
-
-          <TileLayer
-            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-            detectRetina={true}
-          />
+        <MapContainer center={center} zoom={zoom} zoomSnap={0.1} zoomDelta={0.25} scrollWheelZoom={true} className="w-full h-full min-h-[300px]">
+          <MapController center={center} zoom={zoom} pontos={pontosVisiveis} autoFitBounds={autoFitBounds} />
+          <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" detectRetina={true} />
 
           {showAlertOverlay &&
             areasAlertaAtivas.map((item) => (
-              <Polygon
-                key={`${item.chave}__aura`}
-                positions={item.coordsAura}
-                interactive={false}
-                pathOptions={getEstiloPoligonoAura(item.alerta.severidade)}
-              />
+              <Polygon key={`${item.chave}__aura`} positions={item.coordsAura} interactive={false} pathOptions={getEstiloPoligonoAura(item.alerta.severidade)} />
             ))}
 
           {showAlertOverlay &&
             areasAlertaAtivas.map((item) => (
-              <Polygon
-                key={item.chave}
-                positions={item.coordsSuavizadas}
-                interactive={false}
-                pathOptions={getEstiloPoligonoPrincipal(item.alerta.severidade)}
-              />
+              <Polygon key={item.chave} positions={item.coordsSuavizadas} interactive={false} pathOptions={getEstiloPoligonoPrincipal(item.alerta.severidade)} />
             ))}
 
-          {pontosInternos.map((ponto, idx) => {
+          {pontosVisiveis.map((ponto, idx) => {
             const id = getIdPonto(ponto);
             const isSelected = idSelecionado === id;
-
             return (
               <Marker
                 key={`${id}-${idx}`}
                 position={[ponto.lat, ponto.lon]}
                 icon={createGlowIcon(ponto, isSelected)}
-                zIndexOffset={50}
-                eventHandlers={{
-                  click: () => handleSelecionarPonto(ponto),
-                }}
+                zIndexOffset={isSelected ? 200 : 50}
+                eventHandlers={{ click: () => handleSelecionarPonto(ponto) }}
               />
             );
           })}
@@ -919,22 +753,12 @@ export default function MapaRS({
       {showAlertOverlay && areasAlertaAtivas.length > 0 && !alertaAtivoDetalhe && !pontoSelecionado && (
         <button
           type="button"
-          onClick={abrirAlertaMaisSevero}
+          onClick={() => setIndiceAlertaAtivo(areasAlertaAtivas.length - 1)}
           style={{
-            position: 'absolute',
-            top: '10px',
-            right: '10px',
-            zIndex: 10,
-            backgroundColor: '#062e1f',
-            border: '1px solid #facc15',
-            borderRadius: '9px',
-            padding: '6px 11px',
-            color: '#fef08a',
-            fontSize: '11px',
-            fontWeight: 800,
-            letterSpacing: '0.02em',
-            cursor: 'pointer',
-            boxShadow: '0 8px 20px rgba(0,0,0,0.5)',
+            position: 'absolute', top: '10px', right: '10px', zIndex: 10,
+            backgroundColor: '#062e1f', border: '1px solid #facc15', borderRadius: '9px',
+            padding: '6px 11px', color: '#fef08a', fontSize: '11px', fontWeight: 800,
+            cursor: 'pointer', boxShadow: '0 8px 20px rgba(0,0,0,0.5)',
           }}
         >
           Ver aviso INMET ({areasAlertaAtivas.length})
@@ -944,93 +768,36 @@ export default function MapaRS({
       {showAlertOverlay && alertaAtivoDetalhe && indiceAlertaAtivo !== null && !pontoSelecionado && (
         <div
           style={{
-            position: 'absolute',
-            top: '46px',
-            right: '10px',
-            zIndex: 15,
-            backgroundColor: '#062e1f',
-            border: '1.5px solid #facc15',
-            borderRadius: '14px',
-            padding: '12px 14px',
-            width: '270px',
-            maxWidth: 'calc(100% - 20px)',
-            maxHeight: 'calc(100% - 58px)',
-            overflowY: 'auto',
-            color: '#ffffff',
-            boxShadow: '0 14px 32px rgba(0,0,0,0.65)',
+            position: 'absolute', top: '46px', right: '10px', zIndex: 15,
+            backgroundColor: '#062e1f', border: '1.5px solid #facc15', borderRadius: '14px',
+            padding: '12px 14px', width: '270px', maxWidth: 'calc(100% - 20px)', maxHeight: 'calc(100% - 58px)',
+            overflowY: 'auto', color: '#ffffff', boxShadow: '0 14px 32px rgba(0,0,0,0.65)',
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
             <span style={{ fontSize: '10px', fontWeight: 800, textTransform: 'uppercase', color: '#fef08a' }}>
               INMET • {alertaAtivoDetalhe.alerta.severidade.toUpperCase()} ({indiceAlertaAtivo + 1}/{areasAlertaAtivas.length})
             </span>
-            <button
-              type="button"
-              onClick={() => setIndiceAlertaAtivo(null)}
-              style={{
-                backgroundColor: '#0b442e',
-                border: '1px solid #248a62',
-                borderRadius: '6px',
-                color: '#ffffff',
-                padding: '2px 7px',
-                fontSize: '11px',
-                fontWeight: 700,
-                cursor: 'pointer',
-              }}
-            >
+            <button type="button" onClick={() => setIndiceAlertaAtivo(null)} style={{ backgroundColor: '#0b442e', border: '1px solid #248a62', borderRadius: '6px', color: '#ffffff', padding: '2px 7px', fontSize: '11px', fontWeight: 700, cursor: 'pointer' }}>
               ✕
             </button>
           </div>
-          <div style={{ fontSize: '13px', fontWeight: 800, marginBottom: '6px', lineHeight: 1.25 }}>
-            {alertaAtivoDetalhe.alerta.titulo}
-          </div>
+          <div style={{ fontSize: '13px', fontWeight: 800, marginBottom: '6px', lineHeight: 1.25 }}>{alertaAtivoDetalhe.alerta.titulo}</div>
           <div style={{ fontSize: '11px', color: '#d1fae5', lineHeight: 1.35 }}>
             Área monitorada: <strong>{alertaAtivoDetalhe.zona.nomeRegiao}</strong>
           </div>
           {areasAlertaAtivas.length > 1 && (
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: '6px', marginTop: '8px' }}>
-              <button
-                type="button"
-                onClick={() =>
-                  setIndiceAlertaAtivo(
-                    (indiceAlertaAtivo - 1 + areasAlertaAtivas.length) % areasAlertaAtivas.length
-                  )
-                }
-                style={{
-                  backgroundColor: '#0b442e',
-                  border: '1px solid #248a62',
-                  borderRadius: '6px',
-                  color: '#ffffff',
-                  padding: '3px 8px',
-                  fontSize: '10px',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                }}
-              >
+              <button type="button" onClick={() => setIndiceAlertaAtivo((indiceAlertaAtivo - 1 + areasAlertaAtivas.length) % areasAlertaAtivas.length)} style={{ backgroundColor: '#0b442e', border: '1px solid #248a62', borderRadius: '6px', color: '#ffffff', padding: '3px 8px', fontSize: '10px', fontWeight: 700, cursor: 'pointer' }}>
                 ← Anterior
               </button>
-              <button
-                type="button"
-                onClick={() => setIndiceAlertaAtivo((indiceAlertaAtivo + 1) % areasAlertaAtivas.length)}
-                style={{
-                  backgroundColor: '#0b442e',
-                  border: '1px solid #248a62',
-                  borderRadius: '6px',
-                  color: '#ffffff',
-                  padding: '3px 8px',
-                  fontSize: '10px',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                }}
-              >
+              <button type="button" onClick={() => setIndiceAlertaAtivo((indiceAlertaAtivo + 1) % areasAlertaAtivas.length)} style={{ backgroundColor: '#0b442e', border: '1px solid #248a62', borderRadius: '6px', color: '#ffffff', padding: '3px 8px', fontSize: '10px', fontWeight: 700, cursor: 'pointer' }}>
                 Próximo →
               </button>
             </div>
           )}
           {alertaAtivoDetalhe.alerta.fonte && (
-            <div style={{ fontSize: '10px', color: '#86efac', marginTop: '6px', wordBreak: 'break-word' }}>
-              Fonte: {alertaAtivoDetalhe.alerta.fonte}
-            </div>
+            <div style={{ fontSize: '10px', color: '#86efac', marginTop: '6px', wordBreak: 'break-word' }}>Fonte: {alertaAtivoDetalhe.alerta.fonte}</div>
           )}
         </div>
       )}
@@ -1038,156 +805,69 @@ export default function MapaRS({
       {pontoSelecionado && statusSel && tendenciaSel && (
         <div
           style={{
-            position: 'fixed',
-            top: '50%',
-            left: '50%',
-            transform: 'translate(-50%, -50%)',
-            zIndex: 99999,
-            backgroundColor: '#062e1f',
-            opacity: 1,
-            borderRadius: '22px',
-            border: '2px solid #248a62',
-            padding: '22px',
-            width: '500px',
-            maxWidth: '92vw',
-            maxHeight: '88vh',
-            overflowY: 'auto',
-            boxShadow: '0 24px 60px rgba(0, 0, 0, 0.65)',
-            color: '#ffffff',
+            position: 'fixed', top: '50%', left: '50%', transform: 'translate(-50%, -50%)',
+            zIndex: 99999, backgroundColor: '#062e1f', opacity: 1, borderRadius: '22px',
+            border: `2px solid ${statusSel.border}`, padding: '22px', width: '500px', maxWidth: '92vw',
+            maxHeight: '88vh', overflowY: 'auto', boxShadow: `0 24px 60px rgba(0, 0, 0, 0.65), 0 0 0 1px ${statusSel.glow}`, color: '#ffffff',
           }}
           className="font-sans"
         >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'flex-start',
-              justifyContent: 'space-between',
-              gap: '12px',
-              borderBottom: '1px solid #165c41',
-              paddingBottom: '14px',
-              marginBottom: '16px',
-            }}
-          >
+          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '12px', borderBottom: '1px solid #165c41', paddingBottom: '14px', marginBottom: '16px' }}>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '6px' }}>
                 <span style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '0.05em', color: '#6ee7b7', textTransform: 'uppercase' }}>
-                  {pontoSelecionado.baciaCod ? `${pontoSelecionado.baciaCod} • ` : ''}
-                  {baciaSel}
+                  {pontoSelecionado.baciaCod ? `${pontoSelecionado.baciaCod} • ` : ''}{baciaSel}
                 </span>
-                <span
-                  style={{
-                    backgroundColor: statusSel.bg,
-                    color: '#ffffff',
-                    borderRadius: '999px',
-                    padding: '2px 10px',
-                    fontSize: '10px',
-                    fontWeight: 800,
-                    letterSpacing: '0.04em',
-                    textTransform: 'uppercase',
-                  }}
-                >
+                <span style={{ backgroundColor: statusSel.bg, color: '#ffffff', borderRadius: '999px', padding: '2px 10px', fontSize: '10px', fontWeight: 800, letterSpacing: '0.04em', textTransform: 'uppercase' }}>
                   {statusSel.label}
                 </span>
               </div>
-
-              <div style={{ fontSize: '20px', fontWeight: 800, lineHeight: 1.2, color: '#ffffff', textTransform: 'uppercase' }}>
-                {cidadeSel}
-              </div>
-
-              <div style={{ fontSize: '12px', color: '#d1fae5', marginTop: '4px' }}>
-                Rio / Corpo hídrico: <strong style={{ color: '#ffffff' }}>{pontoSelecionado.rio}</strong>
+              <h3 style={{ fontSize: '20px', fontWeight: 800, margin: 0, lineHeight: 1.2 }}>{cidadeSel}</h3>
+              <div style={{ fontSize: '12px', color: '#a7f3d0', marginTop: '4px' }}>
+                {pontoSelecionado.rio} • Estação: {pontoSelecionado.estacaoDestaqueCodigo || pontoSelecionado.codigo}
               </div>
             </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                setIdSelecionado(null);
-              }}
-              style={{
-                backgroundColor: '#0b442e',
-                border: '1px solid #248a62',
-                borderRadius: '10px',
-                color: '#ffffff',
-                padding: '6px 11px',
-                fontSize: '13px',
-                fontWeight: 700,
-                cursor: 'pointer',
-                flexShrink: 0,
-              }}
-              aria-label="Fechar detalhes"
-            >
+            <button type="button" onClick={() => setIdSelecionado(null)} style={{ backgroundColor: '#0b442e', border: '1px solid #248a62', borderRadius: '10px', color: '#ffffff', padding: '6px 10px', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}>
               ✕
             </button>
           </div>
 
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-              gap: '12px',
-            }}
-          >
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '10px', marginBottom: '14px' }}>
             <div style={metricBoxStyle}>
-              <div style={{ fontSize: '11px', color: '#a7f3d0', marginBottom: '4px' }}>Estações com dados</div>
-              <div style={{ fontSize: '16px', fontWeight: 700, color: '#ffffff' }}>
-                {pontoSelecionado.estacoesComDados ?? 0} / {pontoSelecionado.totalEstacoes ?? 0}
+              <div style={{ fontSize: '10px', color: '#a7f3d0', textTransform: 'uppercase', fontWeight: 700 }}>Cota Observada</div>
+              <div style={{ fontSize: '20px', fontWeight: 800, marginTop: '4px' }}>
+                {pontoSelecionado.cotaObs !== null && pontoSelecionado.cotaObs !== undefined ? `${pontoSelecionado.cotaObs.toFixed(2)} m` : 'N/D'}
               </div>
+              <div style={{ fontSize: '11px', color: tendenciaSel.cor, marginTop: '2px' }}>{tendenciaSel.seta} {tendenciaSel.rotulo}</div>
             </div>
-
             <div style={metricBoxStyle}>
-              <div style={{ fontSize: '11px', color: '#a7f3d0', marginBottom: '4px' }}>Estação destaque</div>
-              <div style={{ fontSize: '16px', fontWeight: 700, color: '#ffffff' }}>
-                {pontoSelecionado.estacaoDestaqueCodigo || 'N/D'}
+              <div style={{ fontSize: '10px', color: '#a7f3d0', textTransform: 'uppercase', fontWeight: 700 }}>Precipitação</div>
+              <div style={{ fontSize: '20px', fontWeight: 800, marginTop: '4px' }}>{chuvaSel}</div>
+              <div style={{ fontSize: '11px', color: '#d1fae5', marginTop: '2px' }}>{percentualSel}</div>
+            </div>
+            <div style={metricBoxStyle}>
+              <div style={{ fontSize: '10px', color: '#a7f3d0', textTransform: 'uppercase', fontWeight: 700 }}>Limites (Alerta / Crítico)</div>
+              <div style={{ fontSize: '14px', fontWeight: 800, marginTop: '4px' }}>
+                {pontoSelecionado.cotaAlerta.toFixed(2)} m / {getCotaCriticaEfetiva(pontoSelecionado).toFixed(2)} m
               </div>
+              <div style={{ fontSize: '11px', color: '#d1fae5', marginTop: '2px' }}>Inundação: {pontoSelecionado.cotaInundacao.toFixed(2)} m</div>
             </div>
-
             <div style={metricBoxStyle}>
-              <div style={{ fontSize: '11px', color: '#a7f3d0', marginBottom: '4px' }}>Cota atual</div>
-              <div style={{ fontSize: '16px', fontWeight: 700, color: '#ffffff' }}>
-                {pontoSelecionado.cotaObs !== null ? `${pontoSelecionado.cotaObs} m` : 'N/D'}
+              <div style={{ fontSize: '10px', color: '#a7f3d0', textTransform: 'uppercase', fontWeight: 700 }}>Telemetria</div>
+              <div style={{ fontSize: '14px', fontWeight: 800, marginTop: '4px' }}>
+                {pontoSelecionado.estacoesComDados ?? 0}/{pontoSelecionado.totalEstacoes ?? estacoesVinculadas.length} estações
               </div>
-            </div>
-
-            <div style={metricBoxStyle}>
-              <div style={{ fontSize: '11px', color: '#a7f3d0', marginBottom: '4px' }}>Tendência</div>
-              <div style={{ fontSize: '16px', fontWeight: 700, color: tendenciaSel.cor }}>
-                {tendenciaSel.seta} {tendenciaSel.rotulo}
-              </div>
-            </div>
-
-            <div style={metricBoxStyle}>
-              <div style={{ fontSize: '11px', color: '#a7f3d0', marginBottom: '4px' }}>Cota de alerta</div>
-              <div style={{ fontSize: '16px', fontWeight: 700, color: '#fcd34d' }}>
-                {pontoSelecionado.cotaAlerta} m
-              </div>
-            </div>
-
-            <div style={metricBoxStyle}>
-              <div style={{ fontSize: '11px', color: '#a7f3d0', marginBottom: '4px' }}>Cota de inundação</div>
-              <div style={{ fontSize: '16px', fontWeight: 700, color: '#fca5a5' }}>
-                {pontoSelecionado.cotaInundacao} m
-              </div>
-            </div>
-
-            <div style={metricBoxStyle}>
-              <div style={{ fontSize: '11px', color: '#a7f3d0', marginBottom: '4px' }}>Precipitação</div>
-              <div style={{ fontSize: '16px', fontWeight: 700, color: '#ffffff' }}>
-                {chuvaSel}
-              </div>
-            </div>
-
-            <div style={metricBoxStyle}>
-              <div style={{ fontSize: '11px', color: '#a7f3d0', marginBottom: '4px' }}>Nível em relação à inundação</div>
-              <div style={{ fontSize: '14px', fontWeight: 700, color: '#ffffff' }}>
-                {percentualSel}
+              <div style={{ fontSize: '11px', color: '#d1fae5', marginTop: '2px' }}>
+                {pontoSelecionado.idadeLeituraHoras !== null && pontoSelecionado.idadeLeituraHoras !== undefined
+                  ? `Idade: ${pontoSelecionado.idadeLeituraHoras}h`
+                  : pontoSelecionado.dataHora || 'Sem leitura recente'}
               </div>
             </div>
           </div>
 
-          {estacoesVinculadas.length > 0 && (
-            <div style={{ marginTop: '14px', fontSize: '11px', color: '#a7f3d0' }}>
-              Estações vinculadas: {estacoesVinculadas.map((e) => e.codigo).join(', ')}
+          {pontoSelecionado.observacao && (
+            <div style={{ ...metricBoxStyle, marginBottom: '12px', fontSize: '12px', color: '#d1fae5' }}>
+              {pontoSelecionado.observacao}
             </div>
           )}
         </div>

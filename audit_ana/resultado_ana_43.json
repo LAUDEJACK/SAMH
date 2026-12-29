@@ -1,0 +1,346 @@
+[
+  {
+    "cidade": "Vacaria",
+    "codigo": "2850045",
+    "resp_planilha": "ANA",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "Getúlio Vargas",
+    "codigo": "72580500",
+    "resp_planilha": "DCRS",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "Passo Fundo",
+    "codigo": "73371000",
+    "resp_planilha": "DCRS",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "Iraí (ANA)",
+    "codigo": "74100000",
+    "resp_planilha": "ANA",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "Iraí (DCRS)",
+    "codigo": "74087500",
+    "resp_planilha": "DCRS",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "Porto Lucena / Porto Xavier",
+    "codigo": "74910010",
+    "resp_planilha": "DCRS",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "Santa Rosa",
+    "codigo": "74746700",
+    "resp_planilha": "DCRS",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "Garruchos",
+    "codigo": "75550000",
+    "resp_planilha": "ANA",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "Passo São Borja",
+    "codigo": "75780000",
+    "resp_planilha": "ANA",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "São Borja",
+    "codigo": "75779900",
+    "resp_planilha": "DCRS",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "Itaqui",
+    "codigo": "75900000",
+    "resp_planilha": "ANA",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "Santo Ângelo",
+    "codigo": "75230000",
+    "resp_planilha": "ANA",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "Ijuí",
+    "codigo": "75180500",
+    "resp_planilha": "DCRS",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "Alegrete",
+    "codigo": "76750000",
+    "resp_planilha": "ANA",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "Alegrete (DCRS)",
+    "codigo": "76748978",
+    "resp_planilha": "DCRS",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "Passo dos Britos",
+    "codigo": "76700000",
+    "resp_planilha": "ANA",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "Rosário do Sul",
+    "codigo": "76310000",
+    "resp_planilha": "ANA",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "Dom Pedrito",
+    "codigo": "76250501",
+    "resp_planilha": "DCRS",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "Manoel Viana",
+    "codigo": "76560003",
+    "resp_planilha": "DCRS",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "Uruguaiana",
+    "codigo": "77150000",
+    "resp_planilha": "ANA",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "Quaraí (ANA)",
+    "codigo": "77500000",
+    "resp_planilha": "ANA",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "Quaraí (DCRS)",
+    "codigo": "77499010",
+    "resp_planilha": "DCRS",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "Bagé",
+    "codigo": "79099870",
+    "resp_planilha": "DCRS",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "Estância do Espantoso",
+    "codigo": "79400000",
+    "resp_planilha": "ANA",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "Torres",
+    "codigo": "84991510",
+    "resp_planilha": "DCRS",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "Dona Francisca",
+    "codigo": "85400000",
+    "resp_planilha": "ANA",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "Cachoeira do Sul",
+    "codigo": "85642200",
+    "resp_planilha": "DCRS",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "Santa Cruz do Sul",
+    "codigo": "85820000",
+    "resp_planilha": "DCRS",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "Rio Pardo (ANA)",
+    "codigo": "85900000",
+    "resp_planilha": "ANA",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "São Jerônimo",
+    "codigo": "85930001",
+    "resp_planilha": "DCRS",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "Muçum",
+    "codigo": "86510000",
+    "resp_planilha": "ANA",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "Encantado",
+    "codigo": "86720000",
+    "resp_planilha": "ANA",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "Santa Tereza",
+    "codigo": "86472600",
+    "resp_planilha": "ANA",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "Estrela",
+    "codigo": "86879300",
+    "resp_planilha": "ANA",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "Montenegro",
+    "codigo": "87271100",
+    "resp_planilha": "DCRS",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "São Leopoldo",
+    "codigo": "87382000",
+    "resp_planilha": "ANA",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "Canoas / Albatroz",
+    "codigo": "87406000",
+    "resp_planilha": "ANA",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "Triunfo",
+    "codigo": "87010000",
+    "resp_planilha": "SEMA-RS",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "Porto Alegre (Cais Mauá C6)",
+    "codigo": "87450004",
+    "resp_planilha": "SEMA-RS",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "Mostardas",
+    "codigo": "87420600",
+    "resp_planilha": "DCRS",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "Pelotas",
+    "codigo": "87953000",
+    "resp_planilha": "DCRS",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "Passo das Pedras",
+    "codigo": "88260000",
+    "resp_planilha": "ANA",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  },
+  {
+    "cidade": "Jaguarão",
+    "codigo": "88300040",
+    "resp_planilha": "DCRS",
+    "endpoint": "ana_telemetria_xml_7d",
+    "status": "ok_com_corpo",
+    "detalhe": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r <DataTable xmlns=\"http://MRCS/\">\r   <xs:schema id=\"NewDataSet\" xmlns=\"\" xmlns:xs=\"http://www.w3.org/"
+  }
+]

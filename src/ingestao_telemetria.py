@@ -99,25 +99,25 @@ DAEMON_ENV = os.getenv("ANA_DAEMON", "false").lower() in ("1", "true", "yes", "s
 VALIDADE_TOKEN_MIN = 50
 
 ESTACOES_FALLBACK: tuple[dict[str, Any], ...] = (
-    {"codigo": "86510000", "nome": "MUÇUM", "bacia_cod": "G040", "bacia_nome": "Taquari-Antas", "regiao_hidrografica": "Guaíba", "max_cota_m": 33.0, "oficial_19": True},
-    {"codigo": "86879300", "nome": "ESTRELA", "bacia_cod": "G040", "bacia_nome": "Taquari-Antas", "regiao_hidrografica": "Guaíba", "max_cota_m": 28.5, "oficial_19": True},
-    {"codigo": "87271100", "nome": "MONTENEGRO", "bacia_cod": "G030", "bacia_nome": "Caí", "regiao_hidrografica": "Guaíba", "max_cota_m": 15.0, "oficial_19": True},
-    {"codigo": "87382000", "nome": "SÃO LEOPOLDO", "bacia_cod": "G020", "bacia_nome": "Sinos", "regiao_hidrografica": "Guaíba", "max_cota_m": 15.0, "oficial_19": True},
-    {"codigo": "87406000", "nome": "ALBATROZ", "bacia_cod": "G010", "bacia_nome": "Gravataí", "regiao_hidrografica": "Guaíba", "max_cota_m": 15.0, "oficial_19": True},
-    {"codigo": "85290000", "nome": "UHE JACUÍ ARROIO LAJEADO PELADO", "bacia_cod": "G050", "bacia_nome": "Alto Jacuí", "regiao_hidrografica": "Guaíba", "max_cota_m": 15.0, "oficial_19": True},
-    {"codigo": "87010000", "nome": "TRIUNFO", "bacia_cod": "G070", "bacia_nome": "Baixo Jacuí", "regiao_hidrografica": "Guaíba", "max_cota_m": 15.0, "oficial_19": True},
-    {"codigo": "87450004", "nome": "CAIS MAUÁ C6", "bacia_cod": "G080", "bacia_nome": "Guaíba", "regiao_hidrografica": "Guaíba", "max_cota_m": 15.0, "oficial_19": True},
-    {"codigo": "76115400", "nome": "PCH SALTO DO GUASSUPI MONTANTE", "bacia_cod": "G060", "bacia_nome": "Vacacaí-Vacacaí Mirim", "regiao_hidrografica": "Guaíba", "max_cota_m": 15.0, "oficial_19": True},
-    {"codigo": "85820000", "nome": "SANTA CRUZ DO SUL", "bacia_cod": "G090", "bacia_nome": "Pardo", "regiao_hidrografica": "Guaíba", "max_cota_m": 15.0, "oficial_19": True},
-    {"codigo": "76750000", "nome": "ALEGRETE", "bacia_cod": "U050", "bacia_nome": "Ibicuí", "regiao_hidrografica": "Uruguai", "max_cota_m": 15.0, "oficial_19": True},
-    {"codigo": "77500000", "nome": "QUARAÍ", "bacia_cod": "U060", "bacia_nome": "Quaraí", "regiao_hidrografica": "Uruguai", "max_cota_m": 15.0, "oficial_19": True},
-    {"codigo": "77150000", "nome": "URUGUAIANA", "bacia_cod": "U070_URUG", "bacia_nome": "Rio Uruguai", "regiao_hidrografica": "Uruguai", "max_cota_m": 15.0, "oficial_19": True},
-    {"codigo": "76310000", "nome": "ROSÁRIO DO SUL", "bacia_cod": "U070", "bacia_nome": "Rio Santa Maria", "regiao_hidrografica": "Uruguai", "max_cota_m": 15.0, "oficial_19": True},
-    {"codigo": "75331000", "nome": "UHE PASSO SÃO JOÃO JAMES", "bacia_cod": "U090", "bacia_nome": "Rio Ijuí", "regiao_hidrografica": "Uruguai", "max_cota_m": 15.0, "oficial_19": True},
-    {"codigo": "88300040", "nome": "JAGUARÃO", "bacia_cod": "L040", "bacia_nome": "Lagoa Mirim", "regiao_hidrografica": "Bacias Litorâneas", "max_cota_m": 15.0, "oficial_19": True},
-    {"codigo": "87953000", "nome": "PELOTAS - COLÔNIA Z3", "bacia_cod": "L020", "bacia_nome": "Litoral Médio", "regiao_hidrografica": "Bacias Litorâneas", "max_cota_m": 15.0, "oficial_19": True},
-    {"codigo": "74690100", "nome": "CGH SANTA ROSA JUSANTE 3", "bacia_cod": "U030", "bacia_nome": "Turvo-Santa Rosa-Santo Cristo", "regiao_hidrografica": "Uruguai", "max_cota_m": 15.0, "oficial_19": True},
-    {"codigo": "74500000", "nome": "ALTO URUGUAI", "bacia_cod": "U010", "bacia_nome": "Alto Uruguai", "regiao_hidrografica": "Uruguai", "max_cota_m": 15.0, "oficial_19": True},
+    {"codigo": "86510000", "nome": "MUÇUM", "bacia_cod": "G040", "bacia_nome": "Taquari-Antas", "regiao_hidrografica": "Guaíba", "max_cota_m": 33.0, "escala": "REGUA_M", "oficial_19": True},
+    {"codigo": "86879300", "nome": "ESTRELA", "bacia_cod": "G040", "bacia_nome": "Taquari-Antas", "regiao_hidrografica": "Guaíba", "max_cota_m": 28.5, "escala": "REGUA_M", "oficial_19": True},
+    {"codigo": "87271100", "nome": "MONTENEGRO", "bacia_cod": "G030", "bacia_nome": "Caí", "regiao_hidrografica": "Guaíba", "max_cota_m": 15.0, "escala": "REGUA_M", "oficial_19": True},
+    {"codigo": "87382000", "nome": "SÃO LEOPOLDO", "bacia_cod": "G020", "bacia_nome": "Sinos", "regiao_hidrografica": "Guaíba", "max_cota_m": 15.0, "escala": "REGUA_M", "oficial_19": True},
+    {"codigo": "87406000", "nome": "ALBATROZ", "bacia_cod": "G010", "bacia_nome": "Gravataí", "regiao_hidrografica": "Guaíba", "max_cota_m": 15.0, "escala": "REGUA_M", "oficial_19": True},
+    {"codigo": "85290000", "nome": "UHE JACUÍ ARROIO LAJEADO PELADO", "bacia_cod": "G050", "bacia_nome": "Alto Jacuí", "regiao_hidrografica": "Guaíba", "max_cota_m": 15.0, "escala": "REGUA_M", "oficial_19": True},
+    {"codigo": "87010000", "nome": "TRIUNFO", "bacia_cod": "G070", "bacia_nome": "Baixo Jacuí", "regiao_hidrografica": "Guaíba", "max_cota_m": 15.0, "escala": "REGUA_M", "oficial_19": True},
+    {"codigo": "87450004", "nome": "CAIS MAUÁ C6", "bacia_cod": "G080", "bacia_nome": "Guaíba", "regiao_hidrografica": "Guaíba", "max_cota_m": 15.0, "escala": "REGUA_M", "oficial_19": True},
+    {"codigo": "76115400", "nome": "PCH SALTO DO GUASSUPI MONTANTE", "bacia_cod": "G060", "bacia_nome": "Vacacaí-Vacacaí Mirim", "regiao_hidrografica": "Guaíba", "max_cota_m": 15.0, "escala": "REGUA_M", "oficial_19": True},
+    {"codigo": "85820000", "nome": "SANTA CRUZ DO SUL", "bacia_cod": "G090", "bacia_nome": "Pardo", "regiao_hidrografica": "Guaíba", "max_cota_m": 45.0, "escala": "ALTITUDE_M", "oficial_19": True},
+    {"codigo": "76750000", "nome": "ALEGRETE", "bacia_cod": "U050", "bacia_nome": "Ibicuí", "regiao_hidrografica": "Uruguai", "max_cota_m": 15.0, "escala": "REGUA_M", "oficial_19": True},
+    {"codigo": "77500000", "nome": "QUARAÍ", "bacia_cod": "U060", "bacia_nome": "Quaraí", "regiao_hidrografica": "Uruguai", "max_cota_m": 15.0, "escala": "REGUA_M", "oficial_19": True},
+    {"codigo": "77150000", "nome": "URUGUAIANA", "bacia_cod": "U070", "bacia_nome": "Rio Uruguai", "regiao_hidrografica": "Uruguai", "max_cota_m": 15.0, "escala": "REGUA_M", "oficial_19": True},
+    {"codigo": "76310000", "nome": "ROSÁRIO DO SUL", "bacia_cod": "U070", "bacia_nome": "Rio Santa Maria", "regiao_hidrografica": "Uruguai", "max_cota_m": 15.0, "escala": "REGUA_M", "oficial_19": True},
+    {"codigo": "75331000", "nome": "UHE PASSO SÃO JOÃO JAMES", "bacia_cod": "U090", "bacia_nome": "Rio Ijuí", "regiao_hidrografica": "Uruguai", "max_cota_m": 15.0, "escala": "REGUA_M", "oficial_19": True},
+    {"codigo": "88300040", "nome": "JAGUARÃO", "bacia_cod": "L040", "bacia_nome": "Lagoa Mirim", "regiao_hidrografica": "Bacias Litorâneas", "max_cota_m": 15.0, "escala": "REGUA_M", "oficial_19": True},
+    {"codigo": "87953000", "nome": "PELOTAS - COLÔNIA Z3", "bacia_cod": "L020", "bacia_nome": "Litoral Médio", "regiao_hidrografica": "Bacias Litorâneas", "max_cota_m": 15.0, "escala": "REGUA_M", "oficial_19": True},
+    {"codigo": "74690100", "nome": "CGH SANTA ROSA JUSANTE 3", "bacia_cod": "U030", "bacia_nome": "Turvo-Santa Rosa-Santo Cristo", "regiao_hidrografica": "Uruguai", "max_cota_m": 15.0, "escala": "REGUA_M", "oficial_19": True},
+    {"codigo": "74500000", "nome": "ALTO URUGUAI", "bacia_cod": "U010", "bacia_nome": "Alto Uruguai", "regiao_hidrografica": "Uruguai", "max_cota_m": 15.0, "escala": "REGUA_M", "oficial_19": True},
 )
 
 
@@ -152,6 +152,7 @@ def carregar_estacoes_referencia(
                 except (TypeError, ValueError):
                     max_cota = ANA_MAX_COTA_M
 
+                escala = str(oficial.get("escala") or "REGUA_M").strip().upper()
                 nome = str(oficial.get("nome") or f"Estação {cod}").strip()
                 estacoes.append({
                     "codigo": cod,
@@ -160,11 +161,12 @@ def carregar_estacoes_referencia(
                     "bacia_nome": str(ponto.get("baciaNome", "")).strip(),
                     "regiao_hidrografica": str(ponto.get("regiaoHidrografica", "")).strip(),
                     "max_cota_m": max_cota,
+                    "escala": escala,
                     "oficial_19": True,
                 })
 
         log.info(
-            "Carregadas %d estações oficiais dos 19 pontos a partir de %s",
+            "Carregadas %d estações de referência a partir de %s",
             len(estacoes),
             caminho_ref,
         )
@@ -198,6 +200,7 @@ def carregar_estacoes_referencia(
                         "bacia_nome": str(bacia.get("bacia_nome", "")).strip(),
                         "regiao_hidrografica": str(bacia.get("regiao_hidrografica", "")).strip(),
                         "max_cota_m": ANA_MAX_COTA_M,
+                        "escala": "REGUA_M",
                         "oficial_19": False,
                     })
 
@@ -213,10 +216,11 @@ class TokenExpiradoError(Exception):
 class LeituraTelemetrica:
     codigo_estacao: str
     nome_estacao: str
-    cota_observada: float
+    cota_observada: float | None
     data_hora: str
     chuva_adotada: float | None = None
     vazao_adotada: float | None = None
+    escala: str = "REGUA_M"
 
 
 @dataclass
@@ -257,7 +261,7 @@ def criar_sessao(com_retry: bool, total_retries: int = 2, backoff_factor: float 
     session.mount("https://", AnaSslAdapter(max_retries=retry or 0))
     session.verify = VERIFY_SSL
     session.headers.update({
-        "User-Agent": "samh-ingestao/2.9",
+        "User-Agent": "samh-ingestao/2.10",
         "Accept": "*/*",
     })
     return session
@@ -411,7 +415,7 @@ def inicializar_banco(db_path: str = DB_PATH) -> None:
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             codigo_estacao TEXT NOT NULL,
             nome_estacao TEXT NOT NULL,
-            cota_observada REAL NOT NULL,
+            cota_observada REAL,
             data_hora TEXT NOT NULL,
             chuva_adotada REAL,
             vazao_adotada REAL,
@@ -582,43 +586,56 @@ def parsear_leituras(
     codigo_estacao: str,
     nome_estacao: str,
     max_cota_estacao: float | None = None,
+    escala: str = "REGUA_M",
 ) -> list[LeituraTelemetrica]:
     leituras: list[LeituraTelemetrica] = []
-    max_cota_env = os.getenv("ANA_MAX_COTA_M", "").strip()
-    if max_cota_env:
-        max_cota = float(max_cota_env)
+    escala_norm = (escala or "REGUA_M").strip().upper()
+
+    if escala_norm == "ALTITUDE_M":
+        max_cota = float(max_cota_estacao) if max_cota_estacao is not None else 1000.0
     elif max_cota_estacao is not None:
         max_cota = float(max_cota_estacao)
     else:
-        max_cota = ANA_MAX_COTA_M
+        max_cota_env = os.getenv("ANA_MAX_COTA_M", "").strip()
+        try:
+            max_cota = float(max_cota_env) if max_cota_env else ANA_MAX_COTA_M
+        except ValueError:
+            max_cota = ANA_MAX_COTA_M
 
     for item in itens:
-        cota_raw = item.get("Cota_Adotada")
         data_hora = item.get("Data_Hora_Medicao")
-        status_cota = str(item.get("Cota_Adotada_Status", "0"))
-
-        if cota_raw in (None, "") or not data_hora or status_cota == "2":
-            continue
-
-        try:
-            cota_metros = round(float(cota_raw) / 100.0, 3)
-        except (TypeError, ValueError):
-            continue
-
-        if cota_metros < -2.0 or (max_cota > 0 and cota_metros > max_cota):
-            log.debug(
-                "Estação %s (%s): cota fora do limite de régua (%.3f m, teto=%.1f m, raw=%r) em %s — ignorada.",
-                nome_estacao,
-                codigo_estacao,
-                cota_metros,
-                max_cota,
-                cota_raw,
-                data_hora,
-            )
+        if not data_hora:
             continue
 
         chuva = _parse_opcional_float(item.get("Chuva_Adotada"), item.get("Chuva_Adotada_Status"))
         vazao = _parse_opcional_float(item.get("Vazao_Adotada"), item.get("Vazao_Adotada_Status"))
+
+        cota_raw = item.get("Cota_Adotada")
+        status_cota = str(item.get("Cota_Adotada_Status", "0"))
+        cota_metros: float | None = None
+
+        if cota_raw not in (None, "") and status_cota != "2":
+            try:
+                candidata = round(float(cota_raw) / 100.0, 3)
+                if -2.0 <= candidata <= max_cota:
+                    cota_metros = candidata
+                else:
+                    log.debug(
+                        "Estação %s (%s): cota fora do limite (%.3f m, teto=%.1f m, escala=%s) em %s",
+                        nome_estacao,
+                        codigo_estacao,
+                        candidata,
+                        max_cota,
+                        escala_norm,
+                        data_hora,
+                    )
+            except (TypeError, ValueError):
+                cota_metros = None
+
+        if cota_metros is None and escala_norm != "SEM_COTA_CHUVA":
+            continue
+        if cota_metros is None and chuva is None and vazao is None:
+            continue
 
         leituras.append(
             LeituraTelemetrica(
@@ -628,6 +645,7 @@ def parsear_leituras(
                 data_hora=str(data_hora).strip(),
                 chuva_adotada=chuva,
                 vazao_adotada=vazao,
+                escala=escala_norm,
             )
         )
     return leituras
@@ -775,16 +793,27 @@ def executar_ciclo() -> bool:
         codigo = estacao["codigo"]
         nome = estacao["nome"]
         max_cota_estacao = estacao.get("max_cota_m")
+        escala = estacao.get("escala", "REGUA_M")
         try:
             itens, contexto = buscar_itens_estacao(token, codigo, incluir_historico_retroativo=False)
-            leituras = parsear_leituras(itens, codigo, nome, max_cota_estacao=max_cota_estacao)
+            leituras = parsear_leituras(
+                itens,
+                codigo,
+                nome,
+                max_cota_estacao=max_cota_estacao,
+                escala=escala,
+            )
 
             if not leituras:
                 itens_retro, ctx_retro = buscar_itens_estacao(
                     token, codigo, incluir_historico_retroativo=True
                 )
                 leituras_retro = parsear_leituras(
-                    itens_retro, codigo, nome, max_cota_estacao=max_cota_estacao
+                    itens_retro,
+                    codigo,
+                    nome,
+                    max_cota_estacao=max_cota_estacao,
+                    escala=escala,
                 )
                 if leituras_retro:
                     itens = itens_retro
@@ -803,24 +832,31 @@ def executar_ciclo() -> bool:
             novas = salvar_leituras(leituras, DB_PATH)
             ultima = max(leituras, key=lambda x: x.data_hora)
             estacoes_com_dados += 1
+            cota_txt = (
+                f"{ultima.cota_observada:.2f} m"
+                if ultima.cota_observada is not None
+                else "sem cota (chuva)"
+            )
             log.info(
-                "%s (%s) [%s]: %d/%d válidas, %d novas | última %.2f m em %s",
+                "%s (%s) [%s | %s]: %d/%d válidas, %d novas | última %s em %s",
                 nome,
                 codigo,
                 contexto,
+                escala,
                 len(leituras),
                 len(itens),
                 novas,
-                ultima.cota_observada,
+                cota_txt,
                 ultima.data_hora,
             )
         else:
             estacoes_sem_cota += 1
             log.warning(
-                "%s (%s) [%s]: %d itens brutos, 0 leituras válidas (último estado válido preservado).",
+                "%s (%s) [%s | %s]: %d itens brutos, 0 leituras válidas (último estado válido preservado).",
                 nome,
                 codigo,
                 contexto,
+                escala,
                 len(itens),
             )
 
