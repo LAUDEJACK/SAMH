@@ -1029,6 +1029,7 @@ export async function GET(request: Request) {
         idPonto: ponto.idPonto,
         ordem: ponto.ordem,
         tier: ponto.tier ?? 'core',
+        escala: ponto.estacaoOficial?.escala ?? 'REGUA_M',
         codigo: ponto.idPonto,
         nome: `${ponto.baciaNome} — ${ponto.cidadeReferencia}`,
         cidadeReferencia: ponto.cidadeReferencia,
