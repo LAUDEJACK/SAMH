@@ -7,6 +7,8 @@ import 'leaflet/dist/leaflet.css';
 
 export type TierPonto = 'core' | 'expandida';
 export type StatusDadosPonto = 'fresh' | 'stale' | 'no_data';
+export type EscalaCotaPonto = 'REGUA_M' | 'ALTITUDE_M' | 'SEM_COTA_CHUVA';
+
 
 export interface EstacaoPontoDetalhe {
   codigo: string;
