@@ -282,7 +282,7 @@ const FALLBACK_PONTOS_34: PontoReferenciaJson[] = [
     regiaoHidrografica: 'Guaíba',
     lat: -29.7175,
     lon: -52.4258,
-    estacaoOficial: { codigo: '85820000', nome: 'SANTA CRUZ DO SUL', municipio: 'SANTA CRUZ DO SUL', tipo: 'Fluviometrica', escala: 'REGUA_M' },
+    estacaoOficial: { codigo: '85820000', nome: 'SANTA CRUZ DO SUL', municipio: 'SANTA CRUZ DO SUL', tipo: 'Fluviometrica', escala: 'ALTITUDE_M' },
     estacoesPrioritarias: ['85739807', '85889010'],
     limites: { cotaAlertaM: 6.0, cotaCriticaM: 6.8, cotaInundacaoM: 7.5, maxCotaReguaM: 45.0, idadeMaximaLeituraHoras: 6.0 },
   },
@@ -920,17 +920,22 @@ function selecionarEstacaoDestaqueComFallback(
   const tetoRegua = ponto.limites?.maxCotaReguaM ?? MAX_COTA_REGUA_PADRAO_M;
   const maxHoras = ponto.limites?.idadeMaximaLeituraHoras ?? IDADE_MAX_HORAS_PADRAO;
   const codOficial = String(ponto.estacaoOficial?.codigo ?? '').trim();
+  const oficialEhAltitude = String(ponto.estacaoOficial?.escala ?? '').toUpperCase() === 'ALTITUDE_M';
 
-  const comCotaValida = estacoesVinculadas.filter((e) => cotaNaFaixaRegua(e.cotaObs, tetoRegua));
+  const comCotaValida = estacoesVinculadas.filter((e) => {
+    if (oficialEhAltitude && e.codigo === codOficial) return false;
+    return cotaNaFaixaRegua(e.cotaObs, tetoRegua);
+  });
 
   const oficial = codOficial
     ? estacoesVinculadas.find((e) => e.codigo === codOficial)
     : undefined;
 
   const candidata =
-    oficial && cotaNaFaixaRegua(oficial.cotaObs, tetoRegua)
+    !oficialEhAltitude && oficial && cotaNaFaixaRegua(oficial.cotaObs, tetoRegua)
       ? oficial
       : comCotaValida[0] ?? null;
+
 
   if (!candidata) {
     return {
