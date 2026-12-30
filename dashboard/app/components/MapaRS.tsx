@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { MapContainer, TileLayer, Marker, Polygon, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -104,6 +104,16 @@ interface AlertaAreaAtiva {
   pesoSeveridade: number;
 }
 
+const emptySubscribe = () => () => {};
+
+function useIsClientMounted(): boolean {
+  return useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  );
+}
+
 function normalizarSeveridade(alerta: AlertaMapa): 'amarelo' | 'laranja' | 'vermelho' {
   const bruto = String(alerta.severidade ?? alerta.nivel ?? '').toLowerCase();
   if (bruto.includes('vermelh') || bruto.includes('perigo grande') || bruto.includes('extreme') || bruto.includes('red')) {
@@ -140,7 +150,6 @@ function criarAssinaturaAlertas(lista: AlertaMapa[]): string {
     .join('|');
 }
 
-// Divisão alinhada ao recorte diagonal/curvo do INMET no RS
 const POLIGONO_RS_NORTE_SERRA: [number, number][] = [
   [-27.14, -53.78],
   [-27.28, -52.35],
@@ -236,6 +245,12 @@ function getIdPonto(ponto: EstacaoData): string {
   return ponto.idPonto || ponto.codigo;
 }
 
+function isDatumSuspeito(ponto: EstacaoData): boolean {
+  if (ponto.cotaObs === null || ponto.cotaObs === undefined) return false;
+  if (ponto.escala === 'ALTITUDE_M') return true;
+  return ponto.cotaInundacao > 0 && ponto.cotaObs > ponto.cotaInundacao * 3;
+}
+
 function getCotaCriticaEfetiva(ponto: EstacaoData): number {
   if (typeof ponto.cotaCritica === 'number' && Number.isFinite(ponto.cotaCritica)) {
     return ponto.cotaCritica;
@@ -261,6 +276,7 @@ function getTendenciaInfo(ponto: EstacaoData): { seta: '↑' | '↓' | '→'; ro
 function getPercentualInundacao(ponto: EstacaoData): string {
   if (ponto.escala === 'ALTITUDE_M') return 'Escala altimétrica (datum)';
   if (ponto.escala === 'SEM_COTA_CHUVA') return 'Sem cota fluviométrica';
+  if (isDatumSuspeito(ponto)) return 'Cota fora da escala de régua (revisar datum)';
 
   if (ponto.cotaObs === null || ponto.cotaObs === undefined || !ponto.cotaInundacao || ponto.cotaInundacao <= 0) {
     return 'N/D';
@@ -281,27 +297,26 @@ function getStatusBadge(ponto: EstacaoData): { label: string; bg: string; border
   if (ponto.statusDados === 'no_data' || ponto.cotaObs === null || ponto.cotaObs === undefined) {
     return { label: 'SEM DADOS', bg: '#475569', border: '#94a3b8', glow: 'rgba(148, 163, 184, 0.22)' };
   }
-  if (ponto.statusDados === 'stale' || ponto.isStale) {
-    return { label: 'DESATUALIZADO', bg: '#64748b', border: '#94a3b8', glow: 'rgba(100, 116, 139, 0.22)' };
-  }
-  if (ponto.escala === 'ALTITUDE_M') {
-    return { label: 'DATUM / ALT.', bg: '#6d28d9', border: '#a78bfa', glow: 'rgba(167, 139, 250, 0.28)' };
+  if (isDatumSuspeito(ponto)) {
+    return { label: 'DATUM / REVISAR', bg: '#6d28d9', border: '#a78bfa', glow: 'rgba(167, 139, 250, 0.28)' };
   }
 
+  const stalePrefix = ponto.statusDados === 'stale' || ponto.isStale ? 'ATRASADO • ' : '';
   const critica = getCotaCriticaEfetiva(ponto);
+
   if (ponto.cotaInundacao > 0 && ponto.cotaObs >= ponto.cotaInundacao) {
-    return { label: 'INUNDAÇÃO', bg: '#dc2626', border: '#ef4444', glow: 'rgba(239, 68, 68, 0.35)' };
+    return { label: `${stalePrefix}INUNDAÇÃO`, bg: '#dc2626', border: '#ef4444', glow: 'rgba(239, 68, 68, 0.35)' };
   }
   if (critica > 0 && ponto.cotaObs >= critica) {
-    return { label: 'CRÍTICO', bg: '#e11d48', border: '#f43f5e', glow: 'rgba(244, 63, 94, 0.35)' };
+    return { label: `${stalePrefix}CRÍTICO`, bg: '#e11d48', border: '#f43f5e', glow: 'rgba(244, 63, 94, 0.35)' };
   }
   if (ponto.cotaAlerta > 0 && ponto.cotaObs >= ponto.cotaAlerta) {
-    return { label: 'ALERTA', bg: '#ea580c', border: '#fb923c', glow: 'rgba(251, 146, 60, 0.32)' };
+    return { label: `${stalePrefix}ALERTA`, bg: '#ea580c', border: '#fb923c', glow: 'rgba(251, 146, 60, 0.32)' };
   }
   if (ponto.cotaAlerta > 0 && ponto.cotaObs >= ponto.cotaAlerta * 0.85) {
-    return { label: 'ATENÇÃO', bg: '#d97706', border: '#fbbf24', glow: 'rgba(251, 191, 36, 0.28)' };
+    return { label: `${stalePrefix}ATENÇÃO`, bg: '#d97706', border: '#fbbf24', glow: 'rgba(251, 191, 36, 0.28)' };
   }
-  return { label: 'NORMAL', bg: '#059669', border: '#10b981', glow: 'rgba(16, 185, 129, 0.28)' };
+  return { label: `${stalePrefix}NORMAL`, bg: '#059669', border: '#10b981', glow: 'rgba(16, 185, 129, 0.28)' };
 }
 
 function getEstiloBrilhoSemBorda(sev: 'amarelo' | 'laranja' | 'vermelho'): L.PathOptions {
@@ -344,35 +359,43 @@ function getEstiloBrilhoSemBorda(sev: 'amarelo' | 'laranja' | 'vermelho'): L.Pat
 function createGlowIcon(ponto: EstacaoData, isSelected: boolean) {
   let mainColor = '#10b981';
   let glowColor = 'rgba(16, 185, 129, 0.55)';
+  const isNoData = ponto.statusDados === 'no_data' || ponto.cotaObs === null || ponto.cotaObs === undefined;
+  const isStale = !isNoData && (ponto.statusDados === 'stale' || Boolean(ponto.isStale));
+  const datumSuspeito = isDatumSuspeito(ponto);
   const critica = getCotaCriticaEfetiva(ponto);
 
-  if (ponto.statusDados === 'no_data' || ponto.cotaObs === null || ponto.cotaObs === undefined) {
+  if (isNoData) {
     mainColor = '#94a3b8';
     glowColor = 'rgba(148, 163, 184, 0.45)';
-  } else if (ponto.statusDados === 'stale' || ponto.isStale) {
-    mainColor = '#64748b';
-    glowColor = 'rgba(100, 116, 139, 0.4)';
-  } else if (ponto.cotaInundacao > 0 && ponto.cotaObs >= ponto.cotaInundacao) {
+  } else if (datumSuspeito) {
+    mainColor = '#8b5cf6';
+    glowColor = 'rgba(139, 92, 246, 0.55)';
+  } else if (ponto.cotaInundacao > 0 && ponto.cotaObs! >= ponto.cotaInundacao) {
     mainColor = '#ef4444';
     glowColor = 'rgba(239, 68, 68, 0.75)';
-  } else if (critica > 0 && ponto.cotaObs >= critica) {
+  } else if (critica > 0 && ponto.cotaObs! >= critica) {
     mainColor = '#e11d48';
     glowColor = 'rgba(225, 29, 72, 0.72)';
-  } else if (ponto.cotaAlerta > 0 && ponto.cotaObs >= ponto.cotaAlerta) {
+  } else if (ponto.cotaAlerta > 0 && ponto.cotaObs! >= ponto.cotaAlerta) {
     mainColor = '#f97316';
     glowColor = 'rgba(249, 115, 22, 0.75)';
-  } else if (ponto.cotaAlerta > 0 && ponto.cotaObs >= ponto.cotaAlerta * 0.85) {
+  } else if (ponto.cotaAlerta > 0 && ponto.cotaObs! >= ponto.cotaAlerta * 0.85) {
     mainColor = '#fbbf24';
     glowColor = 'rgba(251, 191, 36, 0.65)';
   }
 
   const borderStyle = isSelected
     ? 'border: 2.5px solid #ffffff; transform: scale(1.25);'
-    : 'border: 1.5px solid #042f1e;';
+    : isStale
+      ? 'border: 2px dashed #e2e8f0; opacity: 0.94;'
+      : 'border: 1.5px solid #042f1e;';
+
+  const pingDuration = isStale ? '3.4s' : '2.1s';
+  const pingAnim = isNoData ? 'none' : `samhMarkerPing ${pingDuration} cubic-bezier(0, 0, 0.2, 1) infinite`;
 
   const html = `
     <div style="position: relative; width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; cursor: pointer;">
-      <span style="position: absolute; width: 100%; height: 100%; border-radius: 50%; background-color: ${glowColor}; animation: ping 1.6s cubic-bezier(0, 0, 0.2, 1) infinite; pointer-events: none;"></span>
+      <span style="position: absolute; width: 100%; height: 100%; border-radius: 50%; background-color: ${glowColor}; animation: ${pingAnim}; pointer-events: none;"></span>
       <span style="position: relative; width: 14px; height: 14px; border-radius: 50%; background-color: ${mainColor}; ${borderStyle} box-shadow: 0 0 8px ${mainColor}; pointer-events: none;"></span>
     </div>
   `;
@@ -448,95 +471,73 @@ export default function MapaRS({
   alertasInmet = [],
   showAlertOverlay = true,
 }: MapaRSProps) {
-  const [isMounted, setIsMounted] = useState(false);
-  const [pontosInternos, setPontosInternos] = useState<EstacaoData[]>(estacoes);
-  const [alertasInternos, setAlertasInternos] = useState<AlertaMapa[]>(alertasInmet);
+  const isMounted = useIsClientMounted();
+  const [pontosFetch, setPontosFetch] = useState<EstacaoData[] | null>(null);
+  const [alertasFetch, setAlertasFetch] = useState<AlertaMapa[] | null>(null);
   const [idSelecionado, setIdSelecionado] = useState<string | null>(null);
   const [indiceAlertaAtivo, setIndiceAlertaAtivo] = useState<number | null>(null);
-  const ultimaAssinaturaAlertasRef = useRef<string>(criarAssinaturaAlertas(alertasInmet));
 
   void estacaoSelecionadaCodigo;
   void alwaysShowTooltips;
 
-  useEffect(() => {
-    if (estacoes && estacoes.length > 0) {
-      setPontosInternos(estacoes);
-    }
-  }, [estacoes]);
-
-  useEffect(() => {
-    if (!Array.isArray(alertasInmet)) return;
-    const novaAssinatura = criarAssinaturaAlertas(alertasInmet);
-    if (novaAssinatura !== ultimaAssinaturaAlertasRef.current) {
-      ultimaAssinaturaAlertasRef.current = novaAssinatura;
-      setAlertasInternos(alertasInmet);
-    }
-  }, [alertasInmet]);
-
-  const buscarPontosAtualizados = useCallback(async () => {
-    try {
-      const url =
-        tierFiltro === 'all'
-          ? '/api/v1/stations'
-          : `/api/v1/stations?tier=${encodeURIComponent(tierFiltro)}`;
-      const response = await fetch(url, { cache: 'no-store' });
-      if (!response.ok) return;
-
-      const dados: EstacaoData[] = await response.json();
-      if (Array.isArray(dados) && dados.length > 0) {
-        setPontosInternos(dados);
-        onDataUpdated?.(dados);
-      }
-    } catch (erro) {
-      console.error('[MapaRS] Falha ao carregar os pontos:', erro);
-    }
-  }, [tierFiltro, onDataUpdated]);
-
-  const buscarAlertasAtualizados = useCallback(async () => {
-    try {
-      const url =
-        tierFiltro === 'all'
-          ? '/api/v1/alertas'
-          : `/api/v1/alertas?tier=${encodeURIComponent(tierFiltro)}`;
-      const response = await fetch(url, { cache: 'no-store' });
-      if (!response.ok) return;
-
-      const dados: AlertaMapa[] = await response.json();
-      if (Array.isArray(dados)) {
-        ultimaAssinaturaAlertasRef.current = criarAssinaturaAlertas(dados);
-        setAlertasInternos(dados);
-      }
-    } catch (erro) {
-      console.warn('[MapaRS] Falha ao carregar alertas:', erro);
-    }
-  }, [tierFiltro]);
-
-  useEffect(() => {
-    setIsMounted(true);
-  }, []);
+  const pontosInternos = pontosFetch && pontosFetch.length > 0 ? pontosFetch : estacoes;
+  const fonteAlertas = alertasFetch !== null ? alertasFetch : alertasInmet;
 
   useEffect(() => {
     if (!isMounted) return;
 
-    buscarAlertasAtualizados();
-    if (!enableAutoRefresh) return;
+    let cancelled = false;
+    const queryTier = tierFiltro === 'all' ? '' : `?tier=${encodeURIComponent(tierFiltro)}`;
 
-    buscarPontosAtualizados();
-    const timerPontos = setInterval(buscarPontosAtualizados, refreshIntervalMs);
-    const timerAlertas = setInterval(buscarAlertasAtualizados, refreshIntervalMs);
+    const carregarAlertas = async () => {
+      try {
+        const res = await fetch(`/api/v1/alertas${queryTier}`, { cache: 'no-store' });
+        if (!res.ok || cancelled) return;
+        const dados: AlertaMapa[] = await res.json();
+        if (!cancelled && Array.isArray(dados)) {
+          setAlertasFetch(dados);
+        }
+      } catch (erro) {
+        if (!cancelled) console.warn('[MapaRS] Falha ao carregar alertas:', erro);
+      }
+    };
+
+    const carregarPontos = async () => {
+      try {
+        const res = await fetch(`/api/v1/stations${queryTier}`, { cache: 'no-store' });
+        if (!res.ok || cancelled) return;
+        const dados: EstacaoData[] = await res.json();
+        if (!cancelled && Array.isArray(dados) && dados.length > 0) {
+          setPontosFetch(dados);
+          onDataUpdated?.(dados);
+        }
+      } catch (erro) {
+        if (!cancelled) console.error('[MapaRS] Falha ao carregar os pontos:', erro);
+      }
+    };
+
+    void carregarAlertas();
+    if (!enableAutoRefresh) {
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    void carregarPontos();
+    const timerAlertas = setInterval(() => void carregarAlertas(), refreshIntervalMs);
+    const timerPontos = setInterval(() => void carregarPontos(), refreshIntervalMs);
 
     return () => {
-      clearInterval(timerPontos);
+      cancelled = true;
       clearInterval(timerAlertas);
+      clearInterval(timerPontos);
     };
-  }, [isMounted, enableAutoRefresh, refreshIntervalMs, buscarPontosAtualizados, buscarAlertasAtualizados]);
+  }, [isMounted, tierFiltro, refreshIntervalMs, enableAutoRefresh, onDataUpdated]);
 
   const pontosVisiveis =
     tierFiltro === 'all'
       ? pontosInternos
       : pontosInternos.filter((p) => (p.tier ?? 'core') === tierFiltro);
-
-  const fonteAlertas = alertasInternos.length > 0 ? alertasInternos : alertasInmet;
 
   const areasAlertaAtivas: AlertaAreaAtiva[] = (() => {
     if (!Array.isArray(fonteAlertas) || fonteAlertas.length === 0) return [];
@@ -623,18 +624,13 @@ export default function MapaRS({
     return Array.from(porZona.values()).sort((a, b) => a.pesoSeveridade - b.pesoSeveridade);
   })();
 
-  useEffect(() => {
-    if (areasAlertaAtivas.length === 0) {
-      setIndiceAlertaAtivo((prev) => (prev !== null ? null : prev));
-      return;
-    }
-    if (indiceAlertaAtivo !== null && indiceAlertaAtivo >= areasAlertaAtivas.length) {
-      setIndiceAlertaAtivo(areasAlertaAtivas.length - 1);
-    }
-  }, [areasAlertaAtivas.length, indiceAlertaAtivo]);
+  const indiceSeguro =
+    areasAlertaAtivas.length === 0 || indiceAlertaAtivo === null
+      ? null
+      : Math.min(indiceAlertaAtivo, areasAlertaAtivas.length - 1);
 
   const alertaAtivoDetalhe =
-    indiceAlertaAtivo !== null ? areasAlertaAtivas[indiceAlertaAtivo] ?? null : null;
+    indiceSeguro !== null ? areasAlertaAtivas[indiceSeguro] ?? null : null;
 
   const handleSelecionarPonto = (ponto: EstacaoData) => {
     const id = getIdPonto(ponto);
@@ -673,12 +669,19 @@ export default function MapaRS({
     padding: '12px 14px',
   };
 
+  const assinaturaAtual = criarAssinaturaAlertas(fonteAlertas);
+
   return (
     <div
       style={{ borderRadius: '16px', position: 'relative', zIndex: 1, isolation: 'isolate', overflow: 'hidden', maxWidth: '100%' }}
       className="samh-mapa-wrapper w-full h-full min-h-[340px] border border-[#14533a]"
     >
       <style>{`
+        @keyframes samhMarkerPing {
+          0% { transform: scale(0.85); opacity: 0.72; }
+          70% { transform: scale(1.75); opacity: 0; }
+          100% { transform: scale(1.75); opacity: 0; }
+        }
         @keyframes samhBrilhoSuaveAmarelo {
           0%, 100% { fill-opacity: 0.22; }
           50% { fill-opacity: 0.36; }
@@ -720,7 +723,7 @@ export default function MapaRS({
           {showAlertOverlay &&
             areasAlertaAtivas.map((item) => (
               <Polygon
-                key={item.chave}
+                key={`${item.chave}-${assinaturaAtual.slice(0, 24)}`}
                 positions={item.coordsPrincipal}
                 interactive={false}
                 pathOptions={getEstiloBrilhoSemBorda(item.severidadeEfetiva)}
@@ -769,7 +772,7 @@ export default function MapaRS({
         </button>
       )}
 
-      {showAlertOverlay && alertaAtivoDetalhe && indiceAlertaAtivo !== null && !pontoSelecionado && (
+      {showAlertOverlay && alertaAtivoDetalhe && indiceSeguro !== null && !pontoSelecionado && (
         <div
           className="samh-inmet-card"
           style={{
@@ -797,7 +800,7 @@ export default function MapaRS({
                 color: alertaAtivoDetalhe.severidadeEfetiva === 'laranja' ? '#fb923c' : '#fef08a',
               }}
             >
-              INMET • {alertaAtivoDetalhe.severidadeEfetiva.toUpperCase()} ({indiceAlertaAtivo + 1}/{areasAlertaAtivas.length})
+              INMET • {alertaAtivoDetalhe.severidadeEfetiva.toUpperCase()} ({indiceSeguro + 1}/{areasAlertaAtivas.length})
             </span>
             <button
               type="button"
@@ -831,7 +834,7 @@ export default function MapaRS({
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', marginTop: '16px' }}>
               <button
                 type="button"
-                onClick={() => setIndiceAlertaAtivo((indiceAlertaAtivo - 1 + areasAlertaAtivas.length) % areasAlertaAtivas.length)}
+                onClick={() => setIndiceAlertaAtivo((indiceSeguro - 1 + areasAlertaAtivas.length) % areasAlertaAtivas.length)}
                 style={{
                   backgroundColor: '#0b442e',
                   border: '1px solid #248a62',
@@ -847,7 +850,7 @@ export default function MapaRS({
               </button>
               <button
                 type="button"
-                onClick={() => setIndiceAlertaAtivo((indiceAlertaAtivo + 1) % areasAlertaAtivas.length)}
+                onClick={() => setIndiceAlertaAtivo((indiceSeguro + 1) % areasAlertaAtivas.length)}
                 style={{
                   backgroundColor: '#0b442e',
                   border: '1px solid #248a62',
@@ -939,6 +942,25 @@ export default function MapaRS({
               {pontoSelecionado.observacao}
             </div>
           )}
+                    {pontoSelecionado.observacao && (
+            <div style={{ ...metricBoxStyle, marginBottom: '12px', fontSize: '12px', color: '#d1fae5' }}>
+              {pontoSelecionado.observacao}
+            </div>
+          )}
+
+          {pontoSelecionado.escala === 'ALTITUDE_M' &&
+            pontoSelecionado.estacoes?.some((e) => e.cotaObs !== null && e.cotaObs !== undefined) && (
+              <div style={{ ...metricBoxStyle, marginBottom: '12px', fontSize: '12px', color: '#ddd6fe' }}>
+                Referência altimétrica (datum) registada:{' '}
+                <strong>
+                  {Number(
+                    pontoSelecionado.estacoes.find((e) => e.cotaObs !== null && e.cotaObs !== undefined)?.cotaObs
+                  ).toFixed(2)}{' '}
+                  m
+                </strong>{' '}
+                — não utilizada no índice de inundação.
+              </div>
+            )}
         </div>
       )}
     </div>
