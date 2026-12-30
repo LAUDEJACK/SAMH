@@ -9,7 +9,6 @@ export type TierPonto = 'core' | 'expandida';
 export type StatusDadosPonto = 'fresh' | 'stale' | 'no_data';
 export type EscalaCotaPonto = 'REGUA_M' | 'ALTITUDE_M' | 'SEM_COTA_CHUVA';
 
-
 export interface EstacaoPontoDetalhe {
   codigo: string;
   cotaObs: number | null;
@@ -58,9 +57,11 @@ export interface EstacaoData {
 
 export interface AlertaMapa {
   id: string;
-  severidade: 'amarelo' | 'laranja' | 'vermelho';
+  severidade?: 'amarelo' | 'laranja' | 'vermelho';
+  nivel?: string;
   evento?: string;
   titulo: string;
+  descricao?: string;
   inicio?: string;
   fim?: string;
   geocodes?: string[];
@@ -97,78 +98,70 @@ interface PoligonoZonaRS {
 interface AlertaAreaAtiva {
   chave: string;
   alerta: AlertaMapa;
+  severidadeEfetiva: 'amarelo' | 'laranja' | 'vermelho';
   zona: PoligonoZonaRS;
-  coordsSuavizadas: [number, number][];
-  coordsAura: [number, number][];
+  coordsPrincipal: [number, number][];
   pesoSeveridade: number;
 }
 
-function suavizarPoligonoCantos(
-  pontos: [number, number][],
-  iteracoes = 2,
-  razaoCorte = 0.14
-): [number, number][] {
-  if (pontos.length < 3) return pontos;
-
-  let atual = [...pontos];
-  for (let passo = 0; passo < iteracoes; passo++) {
-    const proximo: [number, number][] = [];
-    const n = atual.length;
-
-    for (let i = 0; i < n; i++) {
-      const p0 = atual[i];
-      const p1 = atual[(i + 1) % n];
-
-      const q: [number, number] = [
-        p0[0] + (p1[0] - p0[0]) * razaoCorte,
-        p0[1] + (p1[1] - p0[1]) * razaoCorte,
-      ];
-      const r: [number, number] = [
-        p0[0] + (p1[0] - p0[0]) * (1 - razaoCorte),
-        p0[1] + (p1[1] - p0[1]) * (1 - razaoCorte),
-      ];
-
-      proximo.push(q, r);
-    }
-
-    atual = proximo;
+function normalizarSeveridade(alerta: AlertaMapa): 'amarelo' | 'laranja' | 'vermelho' {
+  const bruto = String(alerta.severidade ?? alerta.nivel ?? '').toLowerCase();
+  if (bruto.includes('vermelh') || bruto.includes('perigo grande') || bruto.includes('extreme') || bruto.includes('red')) {
+    return 'vermelho';
   }
-
-  return atual;
+  if (bruto.includes('laranj') || bruto.includes('perigo') || bruto.includes('severe') || bruto.includes('orange')) {
+    return 'laranja';
+  }
+  const texto = `${alerta.titulo ?? ''} ${alerta.evento ?? ''} ${alerta.descricao ?? ''}`.toLowerCase();
+  if (texto.includes('alerta laranja') || texto.includes('laranja')) return 'laranja';
+  if (texto.includes('vermelho')) return 'vermelho';
+  return 'amarelo';
 }
 
-function expandirPoligonoAura(
-  pontos: [number, number][],
-  escala = 1.012
-): [number, number][] {
-  if (pontos.length < 3) return pontos;
+function pesoPorSeveridade(sev: 'amarelo' | 'laranja' | 'vermelho'): number {
+  if (sev === 'vermelho') return 3;
+  if (sev === 'laranja') return 2;
+  return 1;
+}
 
-  const centroLat = pontos.reduce((acc, p) => acc + p[0], 0) / pontos.length;
-  const centroLon = pontos.reduce((acc, p) => acc + p[1], 0) / pontos.length;
-
-  return pontos.map(([lat, lon]) => [
-    centroLat + (lat - centroLat) * escala,
-    centroLon + (lon - centroLon) * escala,
-  ]);
+function assinaturaPoligono(coords?: [number, number][]): string {
+  if (!Array.isArray(coords) || coords.length === 0) return 'none';
+  const amostra = coords.slice(0, 6).map(([lat, lon]) => `${Number(lat).toFixed(2)},${Number(lon).toFixed(2)}`);
+  return `${coords.length}:${amostra.join(';')}`;
 }
 
 function criarAssinaturaAlertas(lista: AlertaMapa[]): string {
   if (!Array.isArray(lista) || lista.length === 0) return '';
   return lista
     .map(
-      (a, i) =>
-        `${i}:${a.id ?? ''}:${a.severidade}:${a.titulo ?? ''}:${(a.regioes ?? []).join(',')}:${a.poligonoCoords?.length ?? 0}`
+      (a) =>
+        `${a.id ?? ''}:${normalizarSeveridade(a)}:${a.evento ?? ''}:${a.titulo ?? ''}:${(a.regioes ?? []).slice(0, 4).join(',')}:${assinaturaPoligono(a.poligonoCoords)}`
     )
     .join('|');
 }
 
-const POLIGONO_ESTADO_RS: [number, number][] = [
+// Divisão alinhada ao recorte diagonal/curvo do INMET no RS
+const POLIGONO_RS_NORTE_SERRA: [number, number][] = [
   [-27.14, -53.78],
   [-27.28, -52.35],
   [-27.68, -51.42],
   [-28.35, -50.65],
   [-29.15, -49.82],
-  [-30.15, -50.35],
+  [-29.52, -50.35],
+  [-29.68, -51.45],
+  [-29.38, -52.85],
+  [-28.92, -54.35],
+  [-28.55, -55.75],
+  [-27.85, -54.85],
+];
+
+const POLIGONO_RS_SUL_CENTRO_OESTE: [number, number][] = [
+  [-28.55, -55.75],
+  [-28.92, -54.35],
+  [-29.38, -52.85],
+  [-29.68, -51.45],
+  [-29.52, -50.35],
+  [-30.45, -50.45],
   [-31.35, -51.25],
   [-32.18, -52.12],
   [-33.58, -53.25],
@@ -176,72 +169,27 @@ const POLIGONO_ESTADO_RS: [number, number][] = [
   [-32.05, -54.15],
   [-30.88, -55.55],
   [-30.22, -57.58],
-  [-29.75, -57.12],
-  [-28.65, -55.95],
-  [-27.85, -54.85],
+  [-29.55, -56.95],
 ];
 
 const POLIGONOS_ZONAS_RS: PoligonoZonaRS[] = [
   {
-    idZona: 'CENTRO_SUL_CAMPANHA',
-    nomeRegiao: 'Centro / Campanha / Sul',
-    coords: [
-      [-29.25, -55.35],
-      [-29.22, -52.25],
-      [-30.05, -51.45],
-      [-31.65, -51.95],
-      [-32.45, -53.35],
-      [-31.35, -55.45],
-    ],
+    idZona: 'FAIXA_NORTE_SERRA_RS',
+    nomeRegiao: 'Norte / Noroeste / Missões / Serra',
+    coords: POLIGONO_RS_NORTE_SERRA,
     palavrasChave: [
-      'santa maria', 'bage', 'pelotas', 'rio grande', 'jaguarao', 'camaqua',
-      'sul', 'campanha', 'centro', 'central', 'vacacai', 'jacui', 'lagoa mirim', 'lagoa dos patos',
+      'erechim', 'passo fundo', 'norte', 'alto uruguai', 'irai', 'caxias do sul', 'serra',
+      'vacaria', 'santa rosa', 'ijui', 'santo angelo', 'missoes', 'noroeste', 'turvo',
     ],
   },
   {
-    idZona: 'VALES_METROPOLITANA_SERRA',
-    nomeRegiao: 'Vales / Metropolitana / Serra',
-    coords: [
-      [-28.85, -52.75],
-      [-28.65, -50.55],
-      [-29.75, -50.25],
-      [-30.35, -51.25],
-      [-29.95, -52.65],
-    ],
+    idZona: 'FAIXA_SUL_CENTRO_OESTE_RS',
+    nomeRegiao: 'Centro / Fronteira Oeste / Campanha / Sul',
+    coords: POLIGONO_RS_SUL_CENTRO_OESTE,
     palavrasChave: [
-      'porto alegre', 'canoas', 'sao leopoldo', 'montenegro', 'triunfo', 'guaiba',
-      'sinos', 'cai', 'gravatai', 'taquari', 'pardo', 'santa cruz do sul', 'estrela',
-      'mucum', 'caxias do sul', 'serra', 'metropolitana', 'vacaria',
-    ],
-  },
-  {
-    idZona: 'FRONTEIRA_OESTE_MISSOES',
-    nomeRegiao: 'Fronteira Oeste / Noroeste / Missões',
-    coords: [
-      [-27.55, -55.25],
-      [-27.85, -53.95],
-      [-29.35, -54.35],
-      [-30.75, -56.55],
-      [-29.65, -57.25],
-    ],
-    palavrasChave: [
-      'uruguaiana', 'alegrete', 'quarai', 'rosario do sul', 'sao borja', 'itaki',
-      'santa rosa', 'sao luiz gonzaga', 'ijui', 'santo angelo', 'missoes', 'noroeste',
-      'turvo', 'ibicui', 'oeste',
-    ],
-  },
-  {
-    idZona: 'NORTE_ALTO_URUGUAI',
-    nomeRegiao: 'Norte / Alto Uruguai',
-    coords: [
-      [-27.15, -53.65],
-      [-27.25, -51.35],
-      [-28.55, -51.55],
-      [-28.65, -53.75],
-    ],
-    palavrasChave: [
-      'erechim', 'passo fundo', 'norte', 'alto uruguai', 'irai',
-      'frederico westphalen', 'soledade', 'carazinho',
+      'santa maria', 'bage', 'pelotas', 'rio grande', 'jaguarao', 'camaqua', 'sul',
+      'campanha', 'centro', 'uruguaiana', 'alegrete', 'quarai', 'rosario do sul', 'sao borja',
+      'porto alegre', 'guaiba', 'taquari', 'pardo', 'santa cruz do sul',
     ],
   },
 ];
@@ -252,12 +200,6 @@ function normalizarTexto(texto: string): string {
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .trim();
-}
-
-function pesoPorSeveridade(sev: AlertaMapa['severidade']): number {
-  if (sev === 'vermelho') return 3;
-  if (sev === 'laranja') return 2;
-  return 1;
 }
 
 function isCoberturaEstadualRS(alerta: AlertaMapa): boolean {
@@ -277,17 +219,17 @@ function resolverZonasDoAlerta(alerta: AlertaMapa): PoligonoZonaRS[] {
     zona.palavrasChave.some((kw) => textoUnificado.includes(normalizarTexto(kw)))
   );
 
-  if (zonasEncontradas.length >= 3) {
-    return [
-      {
-        idZona: 'ESTADO_RS_COMPLETO',
-        nomeRegiao: 'Todo o Rio Grande do Sul',
-        coords: POLIGONO_ESTADO_RS,
-        palavrasChave: [],
-      },
-    ];
+  return zonasEncontradas.length > 0 ? zonasEncontradas : POLIGONOS_ZONAS_RS;
+}
+
+function getNomeAlertaLegivel(alerta: AlertaMapa, severidade: 'amarelo' | 'laranja' | 'vermelho'): string {
+  const bruto = (alerta.evento || alerta.titulo || '').trim();
+  if (bruto && !normalizarTexto(bruto).startsWith('aviso meteorologico inmet')) {
+    return bruto;
   }
-  return zonasEncontradas.length > 0 ? zonasEncontradas : [POLIGONOS_ZONAS_RS[0]];
+  if (severidade === 'laranja') return 'Tempestade — Perigo (INMET)';
+  if (severidade === 'vermelho') return 'Tempestade — Grande perigo (INMET)';
+  return 'Tempestade — Perigo potencial (INMET)';
 }
 
 function getIdPonto(ponto: EstacaoData): string {
@@ -362,26 +304,41 @@ function getStatusBadge(ponto: EstacaoData): { label: string; bg: string; border
   return { label: 'NORMAL', bg: '#059669', border: '#10b981', glow: 'rgba(16, 185, 129, 0.28)' };
 }
 
-
-
-function getEstiloPoligonoPrincipal(sev: AlertaMapa['severidade']): L.PathOptions {
+function getEstiloBrilhoSemBorda(sev: 'amarelo' | 'laranja' | 'vermelho'): L.PathOptions {
   if (sev === 'vermelho') {
-    return { color: '#ef4444', weight: 3.2, opacity: 0.95, fill: false, fillOpacity: 0, lineJoin: 'round', lineCap: 'round', className: 'samh-polygon-principal-vermelho' };
+    return {
+      stroke: false,
+      weight: 0,
+      opacity: 0,
+      fill: true,
+      fillColor: '#dc2626',
+      fillOpacity: 0.42,
+      interactive: false,
+      className: 'samh-brilho-vermelho',
+    };
   }
   if (sev === 'laranja') {
-    return { color: '#f97316', weight: 3.2, opacity: 0.95, fill: false, fillOpacity: 0, lineJoin: 'round', lineCap: 'round', className: 'samh-polygon-principal-laranja' };
+    return {
+      stroke: false,
+      weight: 0,
+      opacity: 0,
+      fill: true,
+      fillColor: '#ea580c',
+      fillOpacity: 0.48,
+      interactive: false,
+      className: 'samh-brilho-laranja',
+    };
   }
-  return { color: '#eab308', weight: 3.2, opacity: 0.95, fill: false, fillOpacity: 0, lineJoin: 'round', lineCap: 'round', className: 'samh-polygon-principal-amarelo' };
-}
-
-function getEstiloPoligonoAura(sev: AlertaMapa['severidade']): L.PathOptions {
-  if (sev === 'vermelho') {
-    return { color: '#f87171', weight: 7, opacity: 0.35, fill: false, fillOpacity: 0, lineJoin: 'round', lineCap: 'round', className: 'samh-polygon-aura-vermelho' };
-  }
-  if (sev === 'laranja') {
-    return { color: '#fb923c', weight: 7, opacity: 0.35, fill: false, fillOpacity: 0, lineJoin: 'round', lineCap: 'round', className: 'samh-polygon-aura-laranja' };
-  }
-  return { color: '#facc15', weight: 7, opacity: 0.35, fill: false, fillOpacity: 0, lineJoin: 'round', lineCap: 'round', className: 'samh-polygon-aura-amarelo' };
+  return {
+    stroke: false,
+    weight: 0,
+    opacity: 0,
+    fill: true,
+    fillColor: '#eab308',
+    fillOpacity: 0.3,
+    interactive: false,
+    className: 'samh-brilho-amarelo',
+  };
 }
 
 function createGlowIcon(ponto: EstacaoData, isSelected: boolean) {
@@ -442,24 +399,36 @@ function MapController({
   const map = useMap();
   const hasFittedInitialBounds = useRef(false);
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      map.invalidateSize();
-      if (autoFitBounds && pontos && pontos.length > 0 && !hasFittedInitialBounds.current) {
-        const validCoords = pontos
-          .filter((p) => typeof p.lat === 'number' && typeof p.lon === 'number')
-          .map((p) => [p.lat, p.lon] as [number, number]);
-        if (validCoords.length > 0) {
-          map.fitBounds(L.latLngBounds(validCoords), { padding: [36, 36] });
-          hasFittedInitialBounds.current = true;
-        }
-      } else {
-        map.setView(center, zoom);
-      }
-    }, 150);
+  const ajustarViewport = useCallback(() => {
+    map.invalidateSize();
+    const isMobile = typeof window !== 'undefined' && window.innerWidth <= 768;
 
-    return () => clearTimeout(timer);
+    if (isMobile) {
+      map.setView([-30.2, -53.4], 5.35, { animate: false });
+      return;
+    }
+
+    if (autoFitBounds && pontos && pontos.length > 0 && !hasFittedInitialBounds.current) {
+      const validCoords = pontos
+        .filter((p) => typeof p.lat === 'number' && typeof p.lon === 'number')
+        .map((p) => [p.lat, p.lon] as [number, number]);
+      if (validCoords.length > 0) {
+        map.fitBounds(L.latLngBounds(validCoords), { padding: [36, 36] });
+        hasFittedInitialBounds.current = true;
+      }
+    } else {
+      map.setView(center, zoom, { animate: false });
+    }
   }, [center, zoom, pontos, autoFitBounds, map]);
+
+  useEffect(() => {
+    const timer = setTimeout(ajustarViewport, 150);
+    window.addEventListener('resize', ajustarViewport);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('resize', ajustarViewport);
+    };
+  }, [ajustarViewport]);
 
   return null;
 }
@@ -571,80 +540,87 @@ export default function MapaRS({
 
   const areasAlertaAtivas: AlertaAreaAtiva[] = (() => {
     if (!Array.isArray(fonteAlertas) || fonteAlertas.length === 0) return [];
-    const itens: AlertaAreaAtiva[] = [];
 
-    for (let idx = 0; idx < fonteAlertas.length; idx++) {
-      const alerta = fonteAlertas[idx];
-      const peso = pesoPorSeveridade(alerta.severidade);
-      const idAlerta = alerta.id || alerta.titulo || `alerta-${idx}`;
+    const porZona = new Map<string, AlertaAreaAtiva>();
+    let temLaranjaOuVermelho = false;
+    let temEstadual = false;
 
-      if (Array.isArray(alerta.poligonoCoords) && alerta.poligonoCoords.length >= 3) {
-        const coordsValidas = alerta.poligonoCoords.filter(
-          (par): par is [number, number] =>
-            Array.isArray(par) && par.length >= 2 && Number.isFinite(Number(par[0])) && Number.isFinite(Number(par[1]))
-        );
+    for (const alertaOriginal of fonteAlertas) {
+      const sev = normalizarSeveridade(alertaOriginal);
+      if (sev === 'laranja' || sev === 'vermelho') temLaranjaOuVermelho = true;
+      if (isCoberturaEstadualRS(alertaOriginal)) temEstadual = true;
+    }
 
-        if (coordsValidas.length >= 3) {
-          const lats = coordsValidas.map((c) => c[0]);
-          const lons = coordsValidas.map((c) => c[1]);
-          const dentroRS =
-            Math.min(...lats) >= -34.2 &&
-            Math.max(...lats) <= -26.8 &&
-            Math.min(...lons) >= -58.0 &&
-            Math.max(...lons) <= -49.5;
+    for (const alertaOriginal of fonteAlertas) {
+      const sev = normalizarSeveridade(alertaOriginal);
+      const peso = pesoPorSeveridade(sev);
+      const alerta: AlertaMapa = { ...alertaOriginal, severidade: sev };
 
-          if (dentroRS) {
-            const zonaCustom: PoligonoZonaRS = {
-              idZona: `INMET_GEO_${idAlerta}`,
-              nomeRegiao:
-                Array.isArray(alerta.regioes) && alerta.regioes.length > 0
-                  ? alerta.regioes.slice(0, 6).join(', ')
-                  : 'Área Afetada (INMET)',
-              coords: coordsValidas,
-              palavrasChave: [],
-            };
-            itens.push({
-              chave: `${zonaCustom.idZona}__${idx}`,
-              alerta,
-              zona: zonaCustom,
-              coordsSuavizadas: coordsValidas,
-              coordsAura: expandirPoligonoAura(coordsValidas, 1.008),
-              pesoSeveridade: peso,
-            });
-            continue;
-          }
+      if (isCoberturaEstadualRS(alerta) && (temLaranjaOuVermelho || fonteAlertas.length >= 2)) {
+        const zonaNorte = POLIGONOS_ZONAS_RS[0];
+        const zonaSul = POLIGONOS_ZONAS_RS[1];
+
+        const sevNorte: 'amarelo' | 'laranja' | 'vermelho' = sev === 'vermelho' ? 'laranja' : 'amarelo';
+        const sevSul: 'amarelo' | 'laranja' | 'vermelho' = sev === 'amarelo' ? 'laranja' : sev;
+
+        const atualNorte = porZona.get(zonaNorte.idZona);
+        if (!atualNorte || pesoPorSeveridade(sevNorte) > atualNorte.pesoSeveridade) {
+          porZona.set(zonaNorte.idZona, {
+            chave: zonaNorte.idZona,
+            alerta: { ...alerta, severidade: sevNorte },
+            severidadeEfetiva: sevNorte,
+            zona: zonaNorte,
+            coordsPrincipal: zonaNorte.coords,
+            pesoSeveridade: pesoPorSeveridade(sevNorte),
+          });
         }
-      }
 
-      if (isCoberturaEstadualRS(alerta)) {
-        const coordsSuavizadas = suavizarPoligonoCantos(POLIGONO_ESTADO_RS, 2, 0.14);
-        itens.push({
-          chave: `ESTADO_RS_COMPLETO__${idAlerta}__${idx}`,
-          alerta,
-          zona: { idZona: 'ESTADO_RS_COMPLETO', nomeRegiao: 'Todo o Rio Grande do Sul', coords: POLIGONO_ESTADO_RS, palavrasChave: [] },
-          coordsSuavizadas,
-          coordsAura: expandirPoligonoAura(coordsSuavizadas, 1.012),
-          pesoSeveridade: peso,
-        });
+        const atualSul = porZona.get(zonaSul.idZona);
+        if (!atualSul || pesoPorSeveridade(sevSul) > atualSul.pesoSeveridade) {
+          porZona.set(zonaSul.idZona, {
+            chave: zonaSul.idZona,
+            alerta: { ...alerta, severidade: sevSul },
+            severidadeEfetiva: sevSul,
+            zona: zonaSul,
+            coordsPrincipal: zonaSul.coords,
+            pesoSeveridade: pesoPorSeveridade(sevSul),
+          });
+        }
         continue;
       }
 
       const zonas = resolverZonasDoAlerta(alerta);
-      for (let zIdx = 0; zIdx < zonas.length; zIdx++) {
-        const zona = zonas[zIdx];
-        const coordsSuavizadas = suavizarPoligonoCantos(zona.coords, 2, 0.16);
-        itens.push({
-          chave: `${zona.idZona}__${idAlerta}__${idx}__${zIdx}`,
-          alerta,
-          zona,
-          coordsSuavizadas,
-          coordsAura: expandirPoligonoAura(coordsSuavizadas, 1.012),
-          pesoSeveridade: peso,
-        });
+      for (const zona of zonas) {
+        const atual = porZona.get(zona.idZona);
+        if (!atual || peso > atual.pesoSeveridade) {
+          porZona.set(zona.idZona, {
+            chave: zona.idZona,
+            alerta,
+            severidadeEfetiva: sev,
+            zona,
+            coordsPrincipal: zona.coords,
+            pesoSeveridade: peso,
+          });
+        }
       }
     }
 
-    return itens.sort((a, b) => a.pesoSeveridade - b.pesoSeveridade);
+    if (temEstadual && porZona.size === 1) {
+      const unico = Array.from(porZona.values())[0];
+      const outraZona =
+        unico.zona.idZona === 'FAIXA_NORTE_SERRA_RS' ? POLIGONOS_ZONAS_RS[1] : POLIGONOS_ZONAS_RS[0];
+      const outraSev: 'amarelo' | 'laranja' = unico.severidadeEfetiva === 'laranja' ? 'amarelo' : 'laranja';
+      porZona.set(outraZona.idZona, {
+        chave: outraZona.idZona,
+        alerta: { ...unico.alerta, severidade: outraSev },
+        severidadeEfetiva: outraSev,
+        zona: outraZona,
+        coordsPrincipal: outraZona.coords,
+        pesoSeveridade: pesoPorSeveridade(outraSev),
+      });
+    }
+
+    return Array.from(porZona.values()).sort((a, b) => a.pesoSeveridade - b.pesoSeveridade);
   })();
 
   useEffect(() => {
@@ -699,41 +675,56 @@ export default function MapaRS({
 
   return (
     <div
-      style={{ borderRadius: '16px', position: 'relative', zIndex: 1, isolation: 'isolate', overflow: 'hidden' }}
-      className="w-full h-full min-h-[300px] border border-[#14533a]"
+      style={{ borderRadius: '16px', position: 'relative', zIndex: 1, isolation: 'isolate', overflow: 'hidden', maxWidth: '100%' }}
+      className="samh-mapa-wrapper w-full h-full min-h-[340px] border border-[#14533a]"
     >
       <style>{`
-        @keyframes pulsarBordaAlerta {
-          0%, 100% { stroke-opacity: 0.98; stroke-width: 3.2; }
-          50% { stroke-opacity: 0.25; stroke-width: 5.2; }
+        @keyframes samhBrilhoSuaveAmarelo {
+          0%, 100% { fill-opacity: 0.22; }
+          50% { fill-opacity: 0.36; }
         }
-        @keyframes pulsarAuraAlerta {
-          0%, 100% { stroke-opacity: 0.4; }
-          50% { stroke-opacity: 0.08; }
+        @keyframes samhBrilhoSuaveLaranja {
+          0%, 100% { fill-opacity: 0.42; }
+          50% { fill-opacity: 0.62; }
         }
-        .samh-polygon-principal-amarelo, .samh-polygon-principal-laranja, .samh-polygon-principal-vermelho {
-          fill: none !important; fill-opacity: 0 !important; animation: pulsarBordaAlerta 1.8s ease-in-out infinite;
+        @keyframes samhBrilhoSuaveVermelho {
+          0%, 100% { fill-opacity: 0.36; }
+          50% { fill-opacity: 0.56; }
         }
-        .samh-polygon-aura-amarelo, .samh-polygon-aura-laranja, .samh-polygon-aura-vermelho {
-          fill: none !important; fill-opacity: 0 !important; animation: pulsarAuraAlerta 1.8s ease-in-out infinite;
+        .samh-brilho-amarelo {
+          animation: samhBrilhoSuaveAmarelo 9.0s ease-in-out infinite;
+          stroke: none !important;
         }
-        .leaflet-container { z-index: 1 !important; }
+        .samh-brilho-laranja {
+          animation: samhBrilhoSuaveLaranja 9.0s ease-in-out infinite;
+          stroke: none !important;
+        }
+        .samh-brilho-vermelho {
+          animation: samhBrilhoSuaveVermelho 8.5s ease-in-out infinite;
+          stroke: none !important;
+        }
+        .leaflet-container { z-index: 1 !important; width: 100% !important; max-width: 100% !important; }
         .leaflet-pane, .leaflet-top, .leaflet-bottom { z-index: 2 !important; }
+        @media (max-width: 768px) {
+          .samh-mapa-wrapper { height: 64dvh !important; min-height: 360px !important; margin: 0 auto !important; }
+          .samh-inmet-btn { top: 10px !important; right: 10px !important; padding: 12px 18px !important; font-size: 16px !important; }
+          .samh-inmet-card { top: 72px !important; right: 10px !important; left: 10px !important; width: auto !important; max-width: none !important; }
+        }
       `}</style>
 
-      <div style={{ borderRadius: '16px' }} className="w-full h-full min-h-[300px] overflow-hidden">
-        <MapContainer center={center} zoom={zoom} zoomSnap={0.1} zoomDelta={0.25} scrollWheelZoom={true} className="w-full h-full min-h-[300px]">
+      <div style={{ borderRadius: '16px' }} className="w-full h-full min-h-[340px] overflow-hidden">
+        <MapContainer center={center} zoom={zoom} zoomSnap={0.1} zoomDelta={0.25} scrollWheelZoom={true} className="w-full h-full min-h-[340px]">
           <MapController center={center} zoom={zoom} pontos={pontosVisiveis} autoFitBounds={autoFitBounds} />
           <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" detectRetina={true} />
 
           {showAlertOverlay &&
             areasAlertaAtivas.map((item) => (
-              <Polygon key={`${item.chave}__aura`} positions={item.coordsAura} interactive={false} pathOptions={getEstiloPoligonoAura(item.alerta.severidade)} />
-            ))}
-
-          {showAlertOverlay &&
-            areasAlertaAtivas.map((item) => (
-              <Polygon key={item.chave} positions={item.coordsSuavizadas} interactive={false} pathOptions={getEstiloPoligonoPrincipal(item.alerta.severidade)} />
+              <Polygon
+                key={item.chave}
+                positions={item.coordsPrincipal}
+                interactive={false}
+                pathOptions={getEstiloBrilhoSemBorda(item.severidadeEfetiva)}
+              />
             ))}
 
           {pontosVisiveis.map((ponto, idx) => {
@@ -755,12 +746,23 @@ export default function MapaRS({
       {showAlertOverlay && areasAlertaAtivas.length > 0 && !alertaAtivoDetalhe && !pontoSelecionado && (
         <button
           type="button"
+          className="samh-inmet-btn"
           onClick={() => setIndiceAlertaAtivo(areasAlertaAtivas.length - 1)}
           style={{
-            position: 'absolute', top: '10px', right: '10px', zIndex: 10,
-            backgroundColor: '#062e1f', border: '1px solid #facc15', borderRadius: '9px',
-            padding: '6px 11px', color: '#fef08a', fontSize: '11px', fontWeight: 800,
-            cursor: 'pointer', boxShadow: '0 8px 20px rgba(0,0,0,0.5)',
+            position: 'absolute',
+            top: '14px',
+            right: '14px',
+            zIndex: 10,
+            backgroundColor: '#062e1f',
+            border: '2px solid #facc15',
+            borderRadius: '14px',
+            padding: '14px 24px',
+            minHeight: '56px',
+            color: '#fef08a',
+            fontSize: '20px',
+            fontWeight: 800,
+            cursor: 'pointer',
+            boxShadow: '0 10px 28px rgba(0,0,0,0.58)',
           }}
         >
           Ver aviso INMET ({areasAlertaAtivas.length})
@@ -769,37 +771,102 @@ export default function MapaRS({
 
       {showAlertOverlay && alertaAtivoDetalhe && indiceAlertaAtivo !== null && !pontoSelecionado && (
         <div
+          className="samh-inmet-card"
           style={{
-            position: 'absolute', top: '46px', right: '10px', zIndex: 15,
-            backgroundColor: '#062e1f', border: '1.5px solid #facc15', borderRadius: '14px',
-            padding: '12px 14px', width: '270px', maxWidth: 'calc(100% - 20px)', maxHeight: 'calc(100% - 58px)',
-            overflowY: 'auto', color: '#ffffff', boxShadow: '0 14px 32px rgba(0,0,0,0.65)',
+            position: 'absolute',
+            top: '84px',
+            right: '14px',
+            zIndex: 15,
+            backgroundColor: '#062e1f',
+            border: `2px solid ${alertaAtivoDetalhe.severidadeEfetiva === 'laranja' ? '#f97316' : '#facc15'}`,
+            borderRadius: '18px',
+            padding: '22px 24px',
+            width: 'min(92vw, 580px)',
+            maxHeight: 'calc(100% - 102px)',
+            overflowY: 'auto',
+            color: '#ffffff',
+            boxShadow: '0 18px 42px rgba(0,0,0,0.72)',
           }}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
-            <span style={{ fontSize: '10px', fontWeight: 800, textTransform: 'uppercase', color: '#fef08a' }}>
-              INMET • {alertaAtivoDetalhe.alerta.severidade.toUpperCase()} ({indiceAlertaAtivo + 1}/{areasAlertaAtivas.length})
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', marginBottom: '12px' }}>
+            <span
+              style={{
+                fontSize: '16px',
+                fontWeight: 900,
+                textTransform: 'uppercase',
+                color: alertaAtivoDetalhe.severidadeEfetiva === 'laranja' ? '#fb923c' : '#fef08a',
+              }}
+            >
+              INMET • {alertaAtivoDetalhe.severidadeEfetiva.toUpperCase()} ({indiceAlertaAtivo + 1}/{areasAlertaAtivas.length})
             </span>
-            <button type="button" onClick={() => setIndiceAlertaAtivo(null)} style={{ backgroundColor: '#0b442e', border: '1px solid #248a62', borderRadius: '6px', color: '#ffffff', padding: '2px 7px', fontSize: '11px', fontWeight: 700, cursor: 'pointer' }}>
+            <button
+              type="button"
+              onClick={() => setIndiceAlertaAtivo(null)}
+              style={{
+                backgroundColor: '#0b442e',
+                border: '1px solid #248a62',
+                borderRadius: '10px',
+                color: '#ffffff',
+                padding: '6px 14px',
+                fontSize: '16px',
+                fontWeight: 800,
+                cursor: 'pointer',
+              }}
+            >
               ✕
             </button>
           </div>
-          <div style={{ fontSize: '13px', fontWeight: 800, marginBottom: '6px', lineHeight: 1.25 }}>{alertaAtivoDetalhe.alerta.titulo}</div>
-          <div style={{ fontSize: '11px', color: '#d1fae5', lineHeight: 1.35 }}>
+          <div style={{ fontSize: '22px', fontWeight: 800, marginBottom: '8px', lineHeight: 1.25 }}>
+            {getNomeAlertaLegivel(alertaAtivoDetalhe.alerta, alertaAtivoDetalhe.severidadeEfetiva)}
+          </div>
+          <div style={{ fontSize: '16px', color: '#d1fae5', lineHeight: 1.45 }}>
             Área monitorada: <strong>{alertaAtivoDetalhe.zona.nomeRegiao}</strong>
           </div>
+          {alertaAtivoDetalhe.alerta.descricao && (
+            <div style={{ fontSize: '14px', color: '#ecfdf5', marginTop: '10px', lineHeight: 1.4 }}>
+              {alertaAtivoDetalhe.alerta.descricao}
+            </div>
+          )}
           {areasAlertaAtivas.length > 1 && (
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '6px', marginTop: '8px' }}>
-              <button type="button" onClick={() => setIndiceAlertaAtivo((indiceAlertaAtivo - 1 + areasAlertaAtivas.length) % areasAlertaAtivas.length)} style={{ backgroundColor: '#0b442e', border: '1px solid #248a62', borderRadius: '6px', color: '#ffffff', padding: '3px 8px', fontSize: '10px', fontWeight: 700, cursor: 'pointer' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', marginTop: '16px' }}>
+              <button
+                type="button"
+                onClick={() => setIndiceAlertaAtivo((indiceAlertaAtivo - 1 + areasAlertaAtivas.length) % areasAlertaAtivas.length)}
+                style={{
+                  backgroundColor: '#0b442e',
+                  border: '1px solid #248a62',
+                  borderRadius: '10px',
+                  color: '#ffffff',
+                  padding: '10px 18px',
+                  fontSize: '15px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
                 ← Anterior
               </button>
-              <button type="button" onClick={() => setIndiceAlertaAtivo((indiceAlertaAtivo + 1) % areasAlertaAtivas.length)} style={{ backgroundColor: '#0b442e', border: '1px solid #248a62', borderRadius: '6px', color: '#ffffff', padding: '3px 8px', fontSize: '10px', fontWeight: 700, cursor: 'pointer' }}>
+              <button
+                type="button"
+                onClick={() => setIndiceAlertaAtivo((indiceAlertaAtivo + 1) % areasAlertaAtivas.length)}
+                style={{
+                  backgroundColor: '#0b442e',
+                  border: '1px solid #248a62',
+                  borderRadius: '10px',
+                  color: '#ffffff',
+                  padding: '10px 18px',
+                  fontSize: '15px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
                 Próximo →
               </button>
             </div>
           )}
           {alertaAtivoDetalhe.alerta.fonte && (
-            <div style={{ fontSize: '10px', color: '#86efac', marginTop: '6px', wordBreak: 'break-word' }}>Fonte: {alertaAtivoDetalhe.alerta.fonte}</div>
+            <div style={{ fontSize: '14px', color: '#86efac', marginTop: '12px', wordBreak: 'break-word' }}>
+              Fonte: {alertaAtivoDetalhe.alerta.fonte}
+            </div>
           )}
         </div>
       )}

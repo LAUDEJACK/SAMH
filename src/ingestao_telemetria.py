@@ -129,41 +129,97 @@ def carregar_estacoes_referencia(
     vistos: set[str] = set()
     bacias_ativas: set[str] = set()
 
+    def _adicionar_estacao(
+        cod_raw: Any,
+        nome_raw: Any,
+        bacia_cod: str,
+        bacia_nome: str,
+        regiao: str,
+        max_cota: float,
+        escala_raw: Any,
+        oficial_19: bool,
+    ) -> None:
+        cod = str(cod_raw or "").strip()
+        if not cod or cod in vistos:
+            return
+        vistos.add(cod)
+        if bacia_cod:
+            bacias_ativas.add(bacia_cod)
+
+        escala = str(escala_raw or "REGUA_M").strip().upper()
+        if escala == "ALTITUDE_M" and max_cota < 200.0:
+            max_cota = 1000.0
+
+        estacoes.append({
+            "codigo": cod,
+            "nome": str(nome_raw or f"Estação {cod}").strip(),
+            "bacia_cod": bacia_cod,
+            "bacia_nome": bacia_nome,
+            "regiao_hidrografica": regiao,
+            "max_cota_m": max_cota,
+            "escala": escala,
+            "oficial_19": oficial_19,
+        })
+
     if os.path.exists(caminho_ref):
         with open(caminho_ref, "r", encoding="utf-8") as f:
             payload = json.load(f)
-        pontos = payload.get("pontos", []) if isinstance(payload, dict) else payload
-        if isinstance(pontos, list):
-            for ponto in sorted(pontos, key=lambda x: x.get("ordem", 999)):
-                oficial = ponto.get("estacaoOficial") or {}
-                cod = str(oficial.get("codigo", "")).strip()
-                if not cod or cod in vistos:
+
+        itens_ref = payload.get("pontos", []) if isinstance(payload, dict) else payload
+        if isinstance(itens_ref, list):
+            itens_ordenados = sorted(
+                enumerate(itens_ref),
+                key=lambda par: par[1].get("ordem", par[0]) if isinstance(par[1], dict) else par[0],
+            )
+            for idx, item in itens_ordenados:
+
+                if not isinstance(item, dict):
                     continue
-                vistos.add(cod)
 
-                bacia_cod = str(ponto.get("baciaCod", "")).strip()
-                if bacia_cod:
-                    bacias_ativas.add(bacia_cod)
+                bacia_cod = str(item.get("baciaCod") or item.get("bacia_cod") or "").strip()
+                bacia_nome = str(item.get("baciaNome") or item.get("bacia_nome") or "").strip()
+                regiao = str(
+                    item.get("regiaoHidrografica") or item.get("regiao_hidrografica") or ""
+                ).strip()
 
-                limites = ponto.get("limites") or {}
-                max_cota_raw = limites.get("maxCotaReguaM")
+                limites = item.get("limites") or {}
+                max_cota_raw = limites.get("maxCotaReguaM", item.get("max_cota_m"))
                 try:
                     max_cota = float(max_cota_raw) if max_cota_raw is not None else ANA_MAX_COTA_M
                 except (TypeError, ValueError):
                     max_cota = ANA_MAX_COTA_M
 
-                escala = str(oficial.get("escala") or "REGUA_M").strip().upper()
-                nome = str(oficial.get("nome") or f"Estação {cod}").strip()
-                estacoes.append({
-                    "codigo": cod,
-                    "nome": nome,
-                    "bacia_cod": bacia_cod,
-                    "bacia_nome": str(ponto.get("baciaNome", "")).strip(),
-                    "regiao_hidrografica": str(ponto.get("regiaoHidrografica", "")).strip(),
-                    "max_cota_m": max_cota,
-                    "escala": escala,
-                    "oficial_19": True,
-                })
+                # 1) Estação oficial (ou entrada plana da planilha)
+                oficial = item.get("estacaoOficial") if isinstance(item.get("estacaoOficial"), dict) else item
+                _adicionar_estacao(
+                    cod_raw=oficial.get("codigo") or item.get("codigo"),
+                    nome_raw=oficial.get("nome") or item.get("nome"),
+                    bacia_cod=bacia_cod,
+                    bacia_nome=bacia_nome,
+                    regiao=regiao,
+                    max_cota=max_cota,
+                    escala_raw=oficial.get("escala") or item.get("escala"),
+                    oficial_19=bool(item.get("oficial_19", True)),
+                )
+
+                # 2) Estações vinculadas ao ponto (ex.: pares ANA/DCRS ou SEMA-RS)
+                for chave_lista in ("estacoes", "vinculadas"):
+                    sublista = item.get(chave_lista)
+                    if not isinstance(sublista, list):
+                        continue
+                    for sub in sublista:
+                        if not isinstance(sub, dict):
+                            continue
+                        _adicionar_estacao(
+                            cod_raw=sub.get("codigo"),
+                            nome_raw=sub.get("nome") or item.get("nome"),
+                            bacia_cod=bacia_cod,
+                            bacia_nome=bacia_nome,
+                            regiao=regiao,
+                            max_cota=max_cota,
+                            escala_raw=sub.get("escala") or oficial.get("escala") or item.get("escala"),
+                            oficial_19=False,
+                        )
 
         log.info(
             "Carregadas %d estações de referência a partir de %s",
@@ -173,12 +229,16 @@ def carregar_estacoes_referencia(
     else:
         log.warning("Arquivo %s não encontrado; usando lista fallback.", caminho_ref)
         for item in ESTACOES_FALLBACK:
-            cod = str(item["codigo"]).strip()
-            if cod not in vistos:
-                vistos.add(cod)
-                estacoes.append(dict(item))
-                if item.get("bacia_cod"):
-                    bacias_ativas.add(str(item["bacia_cod"]))
+            _adicionar_estacao(
+                cod_raw=item.get("codigo"),
+                nome_raw=item.get("nome"),
+                bacia_cod=str(item.get("bacia_cod") or "").strip(),
+                bacia_nome=str(item.get("bacia_nome") or "").strip(),
+                regiao=str(item.get("regiao_hidrografica") or "").strip(),
+                max_cota=float(item.get("max_cota_m") or ANA_MAX_COTA_M),
+                escala_raw=item.get("escala"),
+                oficial_19=bool(item.get("oficial_19", True)),
+            )
 
     if INCLUIR_CATALOGO_BACIAS and os.path.exists(caminho_catalogo):
         with open(caminho_catalogo, "r", encoding="utf-8") as f:
@@ -189,23 +249,20 @@ def carregar_estacoes_referencia(
                 if bacias_ativas and bacia_cod not in bacias_ativas:
                     continue
                 for cod_raw in bacia.get("codigos_estacao", []):
-                    cod = str(cod_raw).strip()
-                    if not cod or cod in vistos:
-                        continue
-                    vistos.add(cod)
-                    estacoes.append({
-                        "codigo": cod,
-                        "nome": f"Estação {cod}",
-                        "bacia_cod": bacia_cod,
-                        "bacia_nome": str(bacia.get("bacia_nome", "")).strip(),
-                        "regiao_hidrografica": str(bacia.get("regiao_hidrografica", "")).strip(),
-                        "max_cota_m": ANA_MAX_COTA_M,
-                        "escala": "REGUA_M",
-                        "oficial_19": False,
-                    })
+                    _adicionar_estacao(
+                        cod_raw=cod_raw,
+                        nome_raw=f"Estação {str(cod_raw).strip()}",
+                        bacia_cod=bacia_cod,
+                        bacia_nome=str(bacia.get("bacia_nome", "")).strip(),
+                        regiao=str(bacia.get("regiao_hidrografica", "")).strip(),
+                        max_cota=ANA_MAX_COTA_M,
+                        escala_raw="REGUA_M",
+                        oficial_19=False,
+                    )
 
     estacoes.sort(key=lambda item: (0 if item.get("oficial_19") else 1, item["codigo"]))
     return estacoes
+
 
 
 class TokenExpiradoError(Exception):
